@@ -1,6 +1,6 @@
 import type { PaivaBookBranding } from '../types/branding';
 import type { PaivaBookLocale } from '../types/locale';
-import type { PaivaBookInstance, PaivaBookState } from '../types/options';
+import type { PaivaBookInstance } from '../types/options';
 import type { OutlineItem } from '../types/source';
 import type {
   BuiltinToolbarItemId,
@@ -18,6 +18,7 @@ const DEFAULT_TOOLBAR_ITEMS: ToolbarItemConfig[] = [
   'brand',
   'toc',
   'thumbnails',
+  'search',
   'divider',
   'prev',
   'page-counter',
@@ -28,12 +29,52 @@ const DEFAULT_TOOLBAR_ITEMS: ToolbarItemConfig[] = [
   'zoom-reset',
   'zoom-in',
   'spread-mode',
+  'bookmark',
   'sound',
   'fullscreen',
   'download',
   'share',
   'print',
 ];
+
+const UNSAFE_HTML_TAGS = new Set([
+  'SCRIPT',
+  'IFRAME',
+  'OBJECT',
+  'EMBED',
+  'LINK',
+  'META',
+  'BASE',
+  'FOREIGNOBJECT',
+]);
+
+function sanitizeHtmlFragment(markup: string): DocumentFragment {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = markup;
+  const walk = (root: ParentNode) => {
+    const children = [...root.children];
+    for (const el of children) {
+      if (UNSAFE_HTML_TAGS.has(el.tagName.toUpperCase())) {
+        el.remove();
+        continue;
+      }
+      for (const attr of [...el.attributes]) {
+        const name = attr.name.toLowerCase();
+        const val = attr.value.trim().toLowerCase();
+        if (
+          name.startsWith('on') ||
+          ((name === 'href' || name === 'src' || name === 'xlink:href') &&
+            (val.startsWith('javascript:') || val.startsWith('data:text/html')))
+        ) {
+          el.removeAttribute(attr.name);
+        }
+      }
+      walk(el);
+    }
+  };
+  walk(tpl.content);
+  return tpl.content;
+}
 
 export class DefaultReaderUI implements PaivaBookUIController {
   private readonly options: PaivaBookUIOptions;
@@ -46,10 +87,14 @@ export class DefaultReaderUI implements PaivaBookUIController {
   private cornerBrandEl: HTMLDivElement | null = null;
   private tocDrawer: HTMLElement | null = null;
   private thumbsDrawer: HTMLElement | null = null;
+  private searchDrawer: HTMLElement | null = null;
   private splashEl: HTMLDivElement | null = null;
   private bookplateEl: HTMLDivElement | null = null;
   private errorEl: HTMLDivElement | null = null;
   private emptyEl: HTMLDivElement | null = null;
+  private toastEl: HTMLDivElement | null = null;
+  private edgePrevBtn: HTMLButtonElement | null = null;
+  private edgeNextBtn: HTMLButtonElement | null = null;
 
   private pageInput: HTMLInputElement | null = null;
   private pageTotalSpan: HTMLSpanElement | null = null;
@@ -58,18 +103,27 @@ export class DefaultReaderUI implements PaivaBookUIController {
 
   private tocBtn: HTMLButtonElement | null = null;
   private thumbsBtn: HTMLButtonElement | null = null;
+  private searchBtn: HTMLButtonElement | null = null;
   private prevBtn: HTMLButtonElement | null = null;
   private nextBtn: HTMLButtonElement | null = null;
+  private zoomOutBtn: HTMLButtonElement | null = null;
   private zoomResetBtn: HTMLButtonElement | null = null;
+  private zoomLabelEl: HTMLSpanElement | null = null;
+  private zoomInBtn: HTMLButtonElement | null = null;
   private modeBtn: HTMLButtonElement | null = null;
+  private bookmarkBtn: HTMLButtonElement | null = null;
   private soundBtn: HTMLButtonElement | null = null;
   private fullscreenBtn: HTMLButtonElement | null = null;
 
-  private openDrawer: 'toc' | 'thumbnails' | null = null;
+  private openDrawer: 'toc' | 'thumbnails' | 'search' | null = null;
   private tocLoaded = false;
   private thumbsBuilt = false;
   private bookplateDismissed = false;
+  private lastWatermarkSignature = '';
   private autoHideTimer: ReturnType<typeof setTimeout> | null = null;
+  private splashHideTimer: ReturnType<typeof setTimeout> | null = null;
+  private toolbarResizeObserver: ResizeObserver | null = null;
+  private fullscreenRootNode: Node | null = null;
 
   private readonly unsubs: Array<() => void> = [];
   private readonly slotCleanups: Array<() => void> = [];
@@ -79,6 +133,29 @@ export class DefaultReaderUI implements PaivaBookUIController {
     this.showToolbarTemporarily();
   };
 
+  private readonly handleHostPointerDown = (e: PointerEvent) => {
+    this.showToolbarTemporarily();
+    if (!this.openDrawer) return;
+    const target = e.target as Node | null;
+    if (!target) return;
+
+    const activeDrawer =
+      this.openDrawer === 'toc'
+        ? this.tocDrawer
+        : this.openDrawer === 'thumbnails'
+          ? this.thumbsDrawer
+          : this.searchDrawer;
+    if (activeDrawer?.contains(target)) return;
+    if (
+      this.tocBtn?.contains(target) ||
+      this.thumbsBtn?.contains(target) ||
+      this.searchBtn?.contains(target)
+    ) {
+      return;
+    }
+    this.closeDrawers();
+  };
+
   private readonly handleFullscreenChange = () => {
     this.syncButtons();
   };
@@ -86,10 +163,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
   private readonly handleKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape' && this.openDrawer) {
       e.stopPropagation();
-      const prevDrawer = this.openDrawer;
-      this.closeDrawers();
-      if (prevDrawer === 'toc') this.tocBtn?.focus();
-      else if (prevDrawer === 'thumbnails') this.thumbsBtn?.focus();
+      this.handleEscape();
     }
   };
 
@@ -98,10 +172,21 @@ export class DefaultReaderUI implements PaivaBookUIController {
     this.instanceId = ++uiInstanceCounter;
   }
 
+  handleEscape(): boolean {
+    if (!this.openDrawer) return false;
+    const prevDrawer = this.openDrawer;
+    this.closeDrawers();
+    if (prevDrawer === 'toc') this.tocBtn?.focus();
+    else if (prevDrawer === 'thumbnails') this.thumbsBtn?.focus();
+    else if (prevDrawer === 'search') this.searchBtn?.focus();
+    return true;
+  }
+
   mount(host: HTMLElement, book: PaivaBookInstance): void {
     this.destroy();
     this.host = host;
     this.book = book;
+    this.lastWatermarkSignature = this.serializeWatermark(book.getBranding().watermark);
 
     if (!host.style.position) {
       host.style.position = 'relative';
@@ -119,14 +204,24 @@ export class DefaultReaderUI implements PaivaBookUIController {
     this.unsubs.push(
       book.on('ready', () => {
         this.hideSplash();
+        this.errorEl?.remove();
+        this.errorEl = null;
+        this.emptyEl?.remove();
+        this.emptyEl = null;
+        this.thumbsBuilt = false;
+        this.tocLoaded = false;
         this.syncAll();
         if (book.getState().pageCount === 0) {
           this.showEmptyState();
         }
       }),
-      book.on('pageChange', () => this.syncAll()),
+      book.on('pageChange', () => {
+        this.clearToast();
+        this.syncAll();
+      }),
       book.on('zoomChange', () => this.syncButtons()),
       book.on('modeChange', () => this.syncButtons()),
+      book.on('bookmarkChange', () => this.syncButtons()),
       book.on('themeChange', () => {
         this.renderBrandLogo();
         this.syncAll();
@@ -135,14 +230,25 @@ export class DefaultReaderUI implements PaivaBookUIController {
         if (!err.recoverable) {
           this.hideSplash();
           this.showErrorState(err.error);
+        } else if (err.phase === 'render') {
+          this.showRecoverableToast(err.error);
         }
       }),
     );
 
     root.addEventListener('keydown', this.handleKeyDown);
+    host.addEventListener('pointerdown', this.handleHostPointerDown, { passive: true });
     host.addEventListener('pointermove', this.handleActivity, { passive: true });
+    host.addEventListener('keydown', this.handleActivity, { passive: true });
+    host.addEventListener('focusin', this.handleActivity, { passive: true });
+
     if (typeof document !== 'undefined') {
       document.addEventListener('fullscreenchange', this.handleFullscreenChange);
+      const rootNode = host.getRootNode?.();
+      if (rootNode && rootNode !== document) {
+        this.fullscreenRootNode = rootNode;
+        rootNode.addEventListener('fullscreenchange', this.handleFullscreenChange);
+      }
     }
 
     if (book.getState().ready) {
@@ -154,6 +260,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
 
     this.syncAll();
     this.showToolbarTemporarily();
+    this.syncToolbarInset();
   }
 
   update(patch: Partial<PaivaBookUIOptions>): void {
@@ -164,9 +271,26 @@ export class DefaultReaderUI implements PaivaBookUIController {
       this.thumbsBuilt = false;
       this.buildChrome();
     } else {
+      const nextWm = this.serializeWatermark(this.book.getBranding().watermark);
+      if (nextWm !== this.lastWatermarkSignature) {
+        this.lastWatermarkSignature = nextWm;
+        this.thumbsBuilt = false;
+        if (this.openDrawer === 'thumbnails') {
+          this.populateThumbnailsDrawer();
+        }
+      }
       this.renderBrandLogo();
     }
     this.syncAll();
+    this.syncToolbarInset();
+  }
+
+  private serializeWatermark(watermark: PaivaBookBranding['watermark']): string {
+    if (!watermark) return '';
+    return JSON.stringify({
+      ...watermark,
+      content: typeof watermark.content === 'function' ? 'fn' : watermark.content,
+    });
   }
 
   private buildChrome(): void {
@@ -174,20 +298,44 @@ export class DefaultReaderUI implements PaivaBookUIController {
     this.clearSlotCleanups();
     this.thumbObserver?.disconnect();
     this.thumbObserver = null;
+    this.toolbarResizeObserver?.disconnect();
+    this.toolbarResizeObserver = null;
     this.root.replaceChildren();
 
     this.toolbarEl = null;
     this.cornerBrandEl = null;
     this.tocDrawer = null;
     this.thumbsDrawer = null;
+    this.searchDrawer = null;
     this.splashEl = null;
     this.bookplateEl = null;
     this.errorEl = null;
     this.emptyEl = null;
+    this.toastEl = null;
+    this.edgePrevBtn = null;
+    this.edgeNextBtn = null;
     this.pageInput = null;
     this.pageTotalSpan = null;
     this.progressInput = null;
     this.progressPreviewEl = null;
+    this.tocBtn = null;
+    this.thumbsBtn = null;
+    this.searchBtn = null;
+    this.prevBtn = null;
+    this.nextBtn = null;
+    this.zoomOutBtn = null;
+    this.zoomResetBtn = null;
+    this.zoomLabelEl = null;
+    this.zoomInBtn = null;
+    this.modeBtn = null;
+    this.bookmarkBtn = null;
+    this.soundBtn = null;
+    this.fullscreenBtn = null;
+
+    const toolbarVisible = this.options.toolbar?.visible !== false;
+    const toolbarPos = toolbarVisible ? (this.options.toolbar?.position ?? 'bottom') : 'none';
+    this.root.setAttribute('data-pb-toolbar-pos', toolbarPos);
+    this.root.style.setProperty('--pb-page-aspect', String(this.book.getAspectRatio()));
 
     // 1. Corner brand placement (if outside toolbar)
     this.cornerBrandEl = document.createElement('div');
@@ -195,20 +343,40 @@ export class DefaultReaderUI implements PaivaBookUIController {
     this.cornerBrandEl.setAttribute('part', 'brand');
     this.root.appendChild(this.cornerBrandEl);
 
-    // 2. TOC Drawer
+    // 2. Side Edge Navigation Chevrons
+    if (this.options.navigationArrows?.enabled !== false) {
+      const locale = this.book.getLocale();
+      const prevEdge = this.makeIconButton(UI_ICONS.prev, locale.previousPage, () => {
+        void this.book?.prev();
+      });
+      prevEdge.className = 'pb-edge-nav pb-edge-nav-prev';
+      const nextEdge = this.makeIconButton(UI_ICONS.next, locale.nextPage, () => {
+        void this.book?.next();
+      });
+      nextEdge.className = 'pb-edge-nav pb-edge-nav-next';
+      this.edgePrevBtn = prevEdge;
+      this.edgeNextBtn = nextEdge;
+      this.root.append(prevEdge, nextEdge);
+    }
+
+    // 3. Drawers (TOC, Thumbnails, Search)
     if (this.options.toc?.enabled !== false) {
       this.tocDrawer = this.createDrawer('toc', this.book.getLocale().tableOfContents);
       this.root.appendChild(this.tocDrawer);
     }
 
-    // 3. Thumbnails Drawer
     if (this.options.thumbnails?.enabled !== false) {
       this.thumbsDrawer = this.createDrawer('thumbnails', this.book.getLocale().thumbnails);
       this.root.appendChild(this.thumbsDrawer);
     }
 
+    if (this.options.search?.enabled !== false && Boolean(this.book.getSource().searchText)) {
+      this.searchDrawer = this.createDrawer('search', this.book.getLocale().search);
+      this.root.appendChild(this.searchDrawer);
+    }
+
     // 4. Toolbar
-    if (this.options.toolbar?.visible !== false) {
+    if (toolbarVisible) {
       const toolbarHost = document.createElement('div');
       const pos = this.options.toolbar?.position ?? 'bottom';
       const variant = this.options.toolbar?.variant ?? 'floating';
@@ -221,6 +389,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
 
       this.toolbarEl = toolbarHost;
       if (this.options.slots?.toolbar) {
+        toolbarHost.setAttribute('data-pb-custom-slot', 'true');
         this.mountSlot(toolbarHost, this.options.slots.toolbar, {
           book: this.book,
           state: this.book.getState(),
@@ -229,6 +398,13 @@ export class DefaultReaderUI implements PaivaBookUIController {
         this.populateToolbar(toolbarHost);
       }
       this.root.appendChild(toolbarHost);
+
+      if (typeof ResizeObserver !== 'undefined') {
+        this.toolbarResizeObserver = new ResizeObserver(() => this.syncToolbarInset());
+        this.toolbarResizeObserver.observe(toolbarHost);
+      }
+    } else {
+      this.book.setStageInset({});
     }
 
     // 5. Bookplate overlay (when enabled and not dismissed)
@@ -305,6 +481,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
           this.toggleDrawer('toc'),
         );
         btn.setAttribute('aria-expanded', 'false');
+        if (this.tocDrawer) btn.setAttribute('aria-controls', this.tocDrawer.id);
         this.tocBtn = btn;
         return btn;
       }
@@ -314,7 +491,29 @@ export class DefaultReaderUI implements PaivaBookUIController {
           this.toggleDrawer('thumbnails'),
         );
         btn.setAttribute('aria-expanded', 'false');
+        if (this.thumbsDrawer) btn.setAttribute('aria-controls', this.thumbsDrawer.id);
         this.thumbsBtn = btn;
+        return btn;
+      }
+      case 'search': {
+        if (this.options.search?.enabled === false || !book.getSource().searchText) {
+          return null;
+        }
+        const btn = this.makeIconButton(UI_ICONS.search, locale.search, () =>
+          this.toggleDrawer('search'),
+        );
+        btn.setAttribute('aria-expanded', 'false');
+        if (this.searchDrawer) btn.setAttribute('aria-controls', this.searchDrawer.id);
+        this.searchBtn = btn;
+        return btn;
+      }
+      case 'bookmark': {
+        if (this.options.bookmark?.enabled === false) return null;
+        const btn = this.makeIconButton(UI_ICONS.bookmark, locale.bookmark, () => {
+          book.toggleBookmark();
+        });
+        btn.setAttribute('aria-pressed', 'false');
+        this.bookmarkBtn = btn;
         return btn;
       }
       case 'prev': {
@@ -345,15 +544,31 @@ export class DefaultReaderUI implements PaivaBookUIController {
         input.id = inputId;
         input.type = 'number';
         input.min = '1';
+        input.inputMode = 'numeric';
         input.className = 'pb-page-input';
         input.setAttribute('aria-label', locale.jumpToPage);
-        input.addEventListener('change', () => {
+
+        const commitJump = () => {
           const val = Number(input.value);
-          const total = book.getState().pageCount;
-          if (Number.isFinite(val) && total > 0) {
+          const state = book.getState();
+          const total = state.pageCount;
+          if (Number.isFinite(val) && val >= 1 && total > 0) {
             const target = Math.max(0, Math.min(total - 1, Math.round(val) - 1));
-            void book.goToPage(target, { animate: true });
+            const spread = book.getSpreadInfo(target);
+            if (spread.canonicalPage !== state.currentPage) {
+              void book.goToPage(target, { animate: true });
+            } else {
+              input.value = String(state.currentPage + 1);
+            }
+          } else {
+            input.value = String(total > 0 ? state.currentPage + 1 : 0);
           }
+        };
+
+        input.addEventListener('change', commitJump);
+        input.addEventListener('blur', () => {
+          const state = book.getState();
+          input.value = String(state.pageCount > 0 ? state.currentPage + 1 : 0);
         });
 
         const totalSpan = document.createElement('span');
@@ -391,17 +606,26 @@ export class DefaultReaderUI implements PaivaBookUIController {
         preview.hidden = true;
 
         range.addEventListener('input', () => {
-          const idx = Number(range.value);
+          const spreadIdx = Number(range.value);
+          const totalSpreads = book.getSpreadCount();
+          const spread = book.getSpreadByIndex(spreadIdx);
           if (this.options.progressBar?.showPagePreview !== false) {
             preview.hidden = false;
-            preview.textContent = String(idx + 1);
+            const visible = spread.visiblePages;
+            preview.textContent =
+              visible.length > 1
+                ? `${visible[0]! + 1}–${visible[visible.length - 1]! + 1}`
+                : String(spread.canonicalPage + 1);
+            const pct = totalSpreads > 1 ? (spreadIdx / (totalSpreads - 1)) * 100 : 50;
+            preview.style.setProperty('--pb-preview-pos', `${pct.toFixed(1)}%`);
           }
         });
         range.addEventListener('change', () => {
           preview.hidden = true;
-          const idx = Number(range.value);
-          if (Number.isFinite(idx)) {
-            void book.goToPage(idx, { animate: true });
+          const spreadIdx = Number(range.value);
+          if (Number.isFinite(spreadIdx)) {
+            const spread = book.getSpreadByIndex(spreadIdx);
+            void book.goToPage(spread.canonicalPage, { animate: true });
           }
         });
 
@@ -410,21 +634,32 @@ export class DefaultReaderUI implements PaivaBookUIController {
         wrap.append(label, range, preview);
         return wrap;
       }
-      case 'zoom-out':
-        return this.makeIconButton(UI_ICONS.zoomOut, locale.zoomOut, () => {
+      case 'zoom-out': {
+        const btn = this.makeIconButton(UI_ICONS.zoomOut, locale.zoomOut, () => {
           book.setZoom(book.getState().zoom - 0.35);
         });
+        this.zoomOutBtn = btn;
+        return btn;
+      }
       case 'zoom-reset': {
         const btn = this.makeIconButton(UI_ICONS.zoomReset, locale.resetZoom, () => {
           book.resetView();
         });
+        const labelSpan = document.createElement('span');
+        labelSpan.className = 'pb-zoom-label';
+        labelSpan.textContent = '100%';
+        btn.appendChild(labelSpan);
         this.zoomResetBtn = btn;
+        this.zoomLabelEl = labelSpan;
         return btn;
       }
-      case 'zoom-in':
-        return this.makeIconButton(UI_ICONS.zoomIn, locale.zoomIn, () => {
+      case 'zoom-in': {
+        const btn = this.makeIconButton(UI_ICONS.zoomIn, locale.zoomIn, () => {
           book.setZoom(book.getState().zoom + 0.35);
         });
+        this.zoomInBtn = btn;
+        return btn;
+      }
       case 'spread-mode': {
         const btn = this.makeIconButton(UI_ICONS.singlePage, locale.singlePageMode, () => {
           const next = book.getState().mode === 'double' ? 'single' : 'double';
@@ -483,7 +718,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
       btn.disabled = true;
     }
     if (typeof action.icon === 'string') {
-      btn.innerHTML = action.icon;
+      btn.appendChild(sanitizeHtmlFragment(action.icon));
     } else {
       btn.appendChild(action.icon);
     }
@@ -508,8 +743,9 @@ export class DefaultReaderUI implements PaivaBookUIController {
     return btn;
   }
 
-  private createDrawer(kind: 'toc' | 'thumbnails', title: string): HTMLElement {
-    const drawer = document.createElement('aside');
+  private createDrawer(kind: 'toc' | 'thumbnails' | 'search', title: string): HTMLElement {
+    const drawer = document.createElement('div');
+    drawer.id = `pb-drawer-${kind}-${this.instanceId}`;
     drawer.className = 'pb-drawer';
     drawer.setAttribute('role', 'dialog');
     drawer.setAttribute('aria-label', title);
@@ -519,7 +755,9 @@ export class DefaultReaderUI implements PaivaBookUIController {
     const pos =
       kind === 'toc'
         ? (this.options.toc?.position ?? 'start')
-        : (this.options.thumbnails?.position ?? 'end');
+        : kind === 'thumbnails'
+          ? (this.options.thumbnails?.position ?? 'end')
+          : (this.options.search?.position ?? 'end');
     drawer.setAttribute('data-pb-drawer-pos', pos);
 
     const header = document.createElement('div');
@@ -529,10 +767,12 @@ export class DefaultReaderUI implements PaivaBookUIController {
     heading.className = 'pb-drawer-title';
     heading.textContent = title;
 
-    const closeBtn = this.makeIconButton(UI_ICONS.close, `Close ${title}`, () => {
+    const closeLabel = `${this.book?.getLocale().close ?? 'Close'} ${title}`;
+    const closeBtn = this.makeIconButton(UI_ICONS.close, closeLabel, () => {
       this.closeDrawers();
       if (kind === 'toc') this.tocBtn?.focus();
-      else this.thumbsBtn?.focus();
+      else if (kind === 'thumbnails') this.thumbsBtn?.focus();
+      else this.searchBtn?.focus();
     });
 
     header.append(heading, closeBtn);
@@ -543,7 +783,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
     return drawer;
   }
 
-  private toggleDrawer(kind: 'toc' | 'thumbnails'): void {
+  private toggleDrawer(kind: 'toc' | 'thumbnails' | 'search'): void {
     if (this.openDrawer === kind) {
       this.closeDrawers();
       return;
@@ -555,14 +795,22 @@ export class DefaultReaderUI implements PaivaBookUIController {
       this.tocDrawer.hidden = false;
       this.tocBtn?.setAttribute('aria-expanded', 'true');
       void this.populateTocDrawer();
-      const firstFocusable = this.tocDrawer.querySelector<HTMLElement>('button, a, [tabindex]');
+      const firstFocusable = this.tocDrawer.querySelector<HTMLElement>('button, a, input, [tabindex]');
       firstFocusable?.focus();
     } else if (kind === 'thumbnails' && this.thumbsDrawer) {
       this.thumbsDrawer.hidden = false;
       this.thumbsBtn?.setAttribute('aria-expanded', 'true');
       this.populateThumbnailsDrawer();
-      const firstFocusable = this.thumbsDrawer.querySelector<HTMLElement>('button, a, [tabindex]');
+      const activeThumb = this.thumbsDrawer.querySelector<HTMLElement>('[aria-current="page"]');
+      activeThumb?.scrollIntoView?.({ block: 'nearest' });
+      const firstFocusable = this.thumbsDrawer.querySelector<HTMLElement>('button, a, input, [tabindex]');
       firstFocusable?.focus();
+    } else if (kind === 'search' && this.searchDrawer) {
+      this.searchDrawer.hidden = false;
+      this.searchBtn?.setAttribute('aria-expanded', 'true');
+      this.populateSearchDrawer();
+      const searchInput = this.searchDrawer.querySelector<HTMLElement>('.pb-search-input');
+      searchInput?.focus();
     }
   }
 
@@ -570,18 +818,33 @@ export class DefaultReaderUI implements PaivaBookUIController {
     this.openDrawer = null;
     if (this.tocDrawer) this.tocDrawer.hidden = true;
     if (this.thumbsDrawer) this.thumbsDrawer.hidden = true;
+    if (this.searchDrawer) this.searchDrawer.hidden = true;
     this.tocBtn?.setAttribute('aria-expanded', 'false');
     this.thumbsBtn?.setAttribute('aria-expanded', 'false');
+    this.searchBtn?.setAttribute('aria-expanded', 'false');
+  }
+
+  private shouldAutoCloseDrawerOnNavigate(): boolean {
+    if (!this.host || !this.book) return false;
+    return (this.host.clientWidth || 1024) < 768 || this.book.getState().mode === 'single';
   }
 
   private async populateTocDrawer(): Promise<void> {
     if (!this.tocDrawer || !this.book || this.tocLoaded) return;
     const body = this.tocDrawer.querySelector<HTMLElement>('.pb-drawer-body');
     if (!body) return;
-    this.tocLoaded = true;
 
     const source = this.book.getSource();
-    const items = source.getOutline ? await source.getOutline().catch(() => []) : [];
+    let items: OutlineItem[] = [];
+    try {
+      items = source.getOutline ? await source.getOutline() : [];
+    } catch {
+      items = [];
+    }
+
+    if (this.book.getState().ready) {
+      this.tocLoaded = true;
+    }
 
     if (this.options.slots?.toc) {
       this.mountSlot(body, this.options.slots.toc, { book: this.book, items });
@@ -592,7 +855,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
     if (items.length === 0) {
       const empty = document.createElement('p');
       empty.className = 'pb-drawer-empty';
-      empty.textContent = 'No table of contents available.';
+      empty.textContent = this.book.getLocale().noTocAvailable;
       body.appendChild(empty);
       return;
     }
@@ -601,6 +864,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
     nav.setAttribute('aria-label', this.book.getLocale().tableOfContents);
     nav.appendChild(this.buildOutlineList(items));
     body.appendChild(nav);
+    this.syncDrawerHighlights();
   }
 
   private buildOutlineList(items: OutlineItem[]): HTMLUListElement {
@@ -611,6 +875,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'pb-toc-item';
+      btn.dataset.pageIndex = String(item.pageIndex);
       btn.textContent = item.title;
       const pageBadge = document.createElement('span');
       pageBadge.className = 'pb-toc-page';
@@ -618,6 +883,9 @@ export class DefaultReaderUI implements PaivaBookUIController {
       btn.appendChild(pageBadge);
       btn.addEventListener('click', () => {
         void this.book?.goToPage(item.pageIndex, { animate: true });
+        if (this.shouldAutoCloseDrawerOnNavigate()) {
+          this.closeDrawers();
+        }
       });
       li.appendChild(btn);
       if (item.children && item.children.length > 0) {
@@ -632,9 +900,19 @@ export class DefaultReaderUI implements PaivaBookUIController {
     if (!this.thumbsDrawer || !this.book || this.thumbsBuilt) return;
     const body = this.thumbsDrawer.querySelector<HTMLElement>('.pb-drawer-body');
     if (!body) return;
-    this.thumbsBuilt = true;
 
     const pageCount = this.book.getState().pageCount;
+    if (pageCount <= 0) {
+      body.replaceChildren();
+      const empty = document.createElement('p');
+      empty.className = 'pb-drawer-empty';
+      empty.textContent = this.book.getLocale().emptyState;
+      body.appendChild(empty);
+      return;
+    }
+
+    this.thumbsBuilt = true;
+
     if (this.options.slots?.thumbnails) {
       this.mountSlot(body, this.options.slots.thumbnails, { book: this.book, pageCount });
       return;
@@ -645,22 +923,25 @@ export class DefaultReaderUI implements PaivaBookUIController {
     grid.className = 'pb-thumb-grid';
     body.appendChild(grid);
 
-    const source = this.book.getSource();
+    const locale = this.book.getLocale();
     const renderThumb = async (pageIndex: number, btn: HTMLButtonElement) => {
-      if (btn.dataset.rendered === 'true') return;
+      if (btn.dataset.rendered === 'true' || !this.book) return;
       btn.dataset.rendered = 'true';
+      const canvas = btn.querySelector('canvas');
+      if (canvas) canvas.dataset.loading = 'true';
       try {
-        const res = await source.renderPage(pageIndex, { scale: 0.22, quality: 'preview' });
-        const canvas = btn.querySelector('canvas');
-        if (canvas) {
+        const res = await this.book.renderPagePreview(pageIndex, 0.22);
+        if (res && canvas) {
           canvas.width = Math.max(1, res.width);
           canvas.height = Math.max(1, res.height);
           const ctx = canvas.getContext('2d');
           ctx?.drawImage(res.surface as CanvasImageSource, 0, 0, canvas.width, canvas.height);
         }
-        res.release?.();
+        res?.release?.();
       } catch {
         // Leave placeholder frame if thumbnail render fails
+      } finally {
+        if (canvas) delete canvas.dataset.loading;
       }
     };
 
@@ -684,7 +965,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
       btn.type = 'button';
       btn.className = 'pb-thumb-btn';
       btn.dataset.pageIndex = String(i);
-      btn.setAttribute('aria-label', `Page ${i + 1}`);
+      btn.setAttribute('aria-label', locale.pageLabel(i + 1));
 
       const canvas = document.createElement('canvas');
       canvas.className = 'pb-thumb-canvas';
@@ -696,6 +977,9 @@ export class DefaultReaderUI implements PaivaBookUIController {
       btn.append(canvas, caption);
       btn.addEventListener('click', () => {
         void this.book?.goToPage(i, { animate: true });
+        if (this.shouldAutoCloseDrawerOnNavigate()) {
+          this.closeDrawers();
+        }
       });
 
       grid.appendChild(btn);
@@ -705,6 +989,97 @@ export class DefaultReaderUI implements PaivaBookUIController {
         void renderThumb(i, btn);
       }
     }
+
+    this.syncDrawerHighlights();
+  }
+
+  private populateSearchDrawer(): void {
+    if (!this.searchDrawer || !this.book) return;
+    const body = this.searchDrawer.querySelector<HTMLElement>('.pb-drawer-body');
+    if (!body || body.dataset.searchInitialized === 'true') return;
+    body.dataset.searchInitialized = 'true';
+
+    const locale = this.book.getLocale();
+    const form = document.createElement('form');
+    form.className = 'pb-search-form';
+
+    const input = document.createElement('input');
+    input.type = 'search';
+    input.className = 'pb-search-input';
+    input.placeholder = locale.searchPlaceholder;
+    input.setAttribute('aria-label', locale.search);
+
+    const submit = document.createElement('button');
+    submit.type = 'submit';
+    submit.className = 'pb-btn';
+    submit.setAttribute('aria-label', locale.search);
+    submit.innerHTML = UI_ICONS.search;
+
+    const status = document.createElement('p');
+    status.className = 'pb-drawer-empty';
+    status.hidden = true;
+
+    const list = document.createElement('ul');
+    list.className = 'pb-search-results';
+
+    let searchToken = 0;
+    const runSearch = async () => {
+      if (!this.book) return;
+      const q = input.value.trim();
+      const token = ++searchToken;
+      list.replaceChildren();
+      if (!q) {
+        status.hidden = true;
+        return;
+      }
+
+      status.hidden = false;
+      status.textContent = this.book.getLocale().searching;
+
+      try {
+        const hits = await this.book.search(q);
+        if (token !== searchToken || !this.book) return;
+        if (hits.length === 0) {
+          status.textContent = this.book.getLocale().noSearchResults;
+          return;
+        }
+        status.hidden = true;
+        for (const hit of hits) {
+          const li = document.createElement('li');
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'pb-search-hit';
+
+          const heading = document.createElement('strong');
+          heading.textContent = this.book.getLocale().pageLabel(hit.pageIndex + 1);
+          const snippet = document.createElement('span');
+          snippet.className = 'pb-search-snippet';
+          snippet.textContent = hit.snippet;
+
+          btn.append(heading, snippet);
+          btn.addEventListener('click', () => {
+            void this.book?.goToPage(hit.pageIndex, { animate: true });
+            if (this.shouldAutoCloseDrawerOnNavigate()) {
+              this.closeDrawers();
+            }
+          });
+          li.appendChild(btn);
+          list.appendChild(li);
+        }
+      } catch {
+        if (token === searchToken) {
+          status.textContent = this.book.getLocale().noSearchResults;
+        }
+      }
+    };
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void runSearch();
+    });
+
+    form.append(input, submit);
+    body.append(form, status, list);
   }
 
   private renderBrandLogo(): void {
@@ -848,9 +1223,28 @@ export class DefaultReaderUI implements PaivaBookUIController {
   }
 
   private hideSplash(): void {
-    if (this.splashEl) {
-      this.splashEl.remove();
-      this.splashEl = null;
+    const splash = this.splashEl;
+    if (!splash) return;
+    this.splashEl = null;
+
+    if (this.splashHideTimer !== null) {
+      clearTimeout(this.splashHideTimer);
+      this.splashHideTimer = null;
+    }
+
+    const hasTransition =
+      typeof window !== 'undefined' &&
+      typeof window.getComputedStyle === 'function' &&
+      parseFloat(window.getComputedStyle(splash).transitionDuration || '0') > 0;
+
+    if (hasTransition) {
+      splash.setAttribute('data-pb-hiding', 'true');
+      this.splashHideTimer = setTimeout(() => {
+        this.splashHideTimer = null;
+        splash.remove();
+      }, 190);
+    } else {
+      splash.remove();
     }
   }
 
@@ -875,18 +1269,22 @@ export class DefaultReaderUI implements PaivaBookUIController {
     const bp = branding.bookplate;
     if (!bp) return;
 
-    const closeBtn = this.makeIconButton(UI_ICONS.close, 'Dismiss bookplate', () => {
-      this.bookplateDismissed = true;
-      card.remove();
-      this.bookplateEl = null;
-    });
+    const closeBtn = this.makeIconButton(
+      UI_ICONS.close,
+      this.book.getLocale().dismissBookplate,
+      () => {
+        this.bookplateDismissed = true;
+        card.remove();
+        this.bookplateEl = null;
+      },
+    );
     closeBtn.className = 'pb-btn pb-bookplate-close';
     card.appendChild(closeBtn);
 
     if (bp.customHtml) {
       const body = document.createElement('div');
       body.className = 'pb-bookplate-body';
-      body.innerHTML = bp.customHtml;
+      body.appendChild(sanitizeHtmlFragment(bp.customHtml));
       card.appendChild(body);
     } else {
       if (bp.logoSrc) {
@@ -929,7 +1327,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
     if (this.options.slots?.emptyState) {
       this.mountSlot(el, this.options.slots.emptyState, { book: this.book });
     } else {
-      el.textContent = 'No pages to display.';
+      el.textContent = this.book.getLocale().emptyState;
     }
     this.root.appendChild(el);
   }
@@ -946,7 +1344,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
     const retry = () => {
       el.remove();
       this.errorEl = null;
-      void this.book?.goToPage(this.book.getState().currentPage, { animate: false });
+      void this.book?.reload();
     };
 
     if (this.options.slots?.errorState) {
@@ -969,39 +1367,144 @@ export class DefaultReaderUI implements PaivaBookUIController {
     this.root.appendChild(el);
   }
 
+  private showRecoverableToast(error: Error): void {
+    if (!this.root || !this.book) return;
+    this.clearToast();
+    const toast = document.createElement('div');
+    toast.className = 'pb-toast';
+    toast.setAttribute('role', 'status');
+
+    const msg = document.createElement('span');
+    msg.textContent = `${this.book.getLocale().errorLoadingPage}: ${error.message}`;
+
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'pb-btn';
+    retryBtn.textContent = this.book.getLocale().retry;
+    retryBtn.addEventListener('click', () => {
+      this.clearToast();
+      void this.book?.reload();
+    });
+
+    const closeBtn = this.makeIconButton(UI_ICONS.close, this.book.getLocale().close, () => {
+      this.clearToast();
+    });
+
+    toast.append(msg, retryBtn, closeBtn);
+    this.toastEl = toast;
+    this.root.appendChild(toast);
+  }
+
+  private clearToast(): void {
+    this.toastEl?.remove();
+    this.toastEl = null;
+  }
+
   private syncAll(): void {
+    if (this.root && this.book) {
+      this.root.style.setProperty('--pb-page-aspect', String(this.book.getAspectRatio()));
+    }
     this.syncButtons();
+    this.syncDrawerHighlights();
+  }
+
+  private syncDrawerHighlights(): void {
+    if (!this.book) return;
+    const state = this.book.getState();
+    const visibleSet = new Set(state.visiblePages);
+
+    if (this.thumbsDrawer) {
+      for (const btn of this.thumbsDrawer.querySelectorAll<HTMLButtonElement>('.pb-thumb-btn')) {
+        const idx = Number(btn.dataset.pageIndex);
+        const active = visibleSet.has(idx);
+        if (active) {
+          btn.setAttribute('aria-current', 'page');
+          btn.dataset.pbActive = 'true';
+        } else {
+          btn.removeAttribute('aria-current');
+          delete btn.dataset.pbActive;
+        }
+      }
+    }
+
+    if (this.tocDrawer) {
+      for (const btn of this.tocDrawer.querySelectorAll<HTMLButtonElement>('.pb-toc-item')) {
+        const idx = Number(btn.dataset.pageIndex);
+        const active = visibleSet.has(idx) || idx === state.currentPage;
+        if (active) {
+          btn.setAttribute('aria-current', 'page');
+          btn.dataset.pbActive = 'true';
+        } else {
+          btn.removeAttribute('aria-current');
+          delete btn.dataset.pbActive;
+        }
+      }
+    }
+  }
+
+  private getFullscreenElement(): Element | null {
+    if (typeof document === 'undefined' || !this.host) return null;
+    const rootNode = this.host.getRootNode?.();
+    if (
+      rootNode &&
+      rootNode !== document &&
+      'fullscreenElement' in rootNode &&
+      (rootNode as ShadowRoot).fullscreenElement
+    ) {
+      return (rootNode as ShadowRoot).fullscreenElement;
+    }
+    return document.fullscreenElement ?? null;
   }
 
   private syncButtons(): void {
     if (!this.book) return;
     const state = this.book.getState();
     const locale = this.book.getLocale();
+    const totalSpreads = this.book.getSpreadCount();
+    const currentSpread = this.book.getSpreadInfo();
 
     if (this.pageInput) {
       this.pageInput.max = String(Math.max(1, state.pageCount));
       this.pageInput.value = String(state.pageCount > 0 ? state.currentPage + 1 : 0);
     }
     if (this.pageTotalSpan) {
-      this.pageTotalSpan.textContent = `/ ${state.pageCount}`;
+      const rangeSuffix =
+        state.visiblePages.length > 1
+          ? `–${state.visiblePages[state.visiblePages.length - 1]! + 1}`
+          : '';
+      this.pageTotalSpan.textContent = `${rangeSuffix} ${locale.pageCounter('', state.pageCount).trim()}`.trim();
     }
     if (this.progressInput) {
-      this.progressInput.max = String(Math.max(0, state.pageCount - 1));
-      this.progressInput.value = String(state.currentPage);
+      this.progressInput.max = String(Math.max(0, totalSpreads - 1));
+      this.progressInput.value = String(currentSpread.spreadIndex);
     }
-    if (this.prevBtn) {
-      this.prevBtn.disabled = state.currentPage <= 0;
+
+    const atStart = state.currentPage <= 0;
+    const maxVisible =
+      state.visiblePages.length > 0
+        ? (state.visiblePages[state.visiblePages.length - 1] ?? state.currentPage)
+        : state.currentPage;
+    const atEnd = state.pageCount <= 0 || maxVisible >= state.pageCount - 1;
+
+    if (this.prevBtn) this.prevBtn.disabled = atStart;
+    if (this.nextBtn) this.nextBtn.disabled = atEnd;
+    if (this.edgePrevBtn) this.edgePrevBtn.disabled = atStart;
+    if (this.edgeNextBtn) this.edgeNextBtn.disabled = atEnd;
+
+    const { minZoom, maxZoom } = this.book.getZoomLimits();
+    if (this.zoomOutBtn) {
+      this.zoomOutBtn.disabled = state.zoom <= minZoom + 0.02;
     }
-    if (this.nextBtn) {
-      const maxVisible =
-        state.visiblePages.length > 0
-          ? (state.visiblePages[state.visiblePages.length - 1] ?? state.currentPage)
-          : state.currentPage;
-      this.nextBtn.disabled = state.pageCount <= 0 || maxVisible >= state.pageCount - 1;
+    if (this.zoomInBtn) {
+      this.zoomInBtn.disabled = state.zoom >= maxZoom - 0.02;
     }
     if (this.zoomResetBtn) {
       this.zoomResetBtn.disabled = state.zoom <= 1.02;
     }
+    if (this.zoomLabelEl) {
+      this.zoomLabelEl.textContent = `${Math.round(state.zoom * 100)}%`;
+    }
+
     if (this.modeBtn) {
       const isSingle = state.mode === 'single';
       const label = isSingle ? locale.doublePageMode : locale.singlePageMode;
@@ -1010,6 +1513,17 @@ export class DefaultReaderUI implements PaivaBookUIController {
       this.modeBtn.title = label;
       this.modeBtn.setAttribute('aria-pressed', String(isSingle));
     }
+
+    if (this.bookmarkBtn) {
+      const isBookmarked =
+        state.bookmarkedPage !== null && state.visiblePages.includes(state.bookmarkedPage);
+      const label = isBookmarked ? locale.removeBookmark : locale.bookmark;
+      this.bookmarkBtn.innerHTML = isBookmarked ? UI_ICONS.bookmarkFilled : UI_ICONS.bookmark;
+      this.bookmarkBtn.setAttribute('aria-label', label);
+      this.bookmarkBtn.title = label;
+      this.bookmarkBtn.setAttribute('aria-pressed', String(isBookmarked));
+    }
+
     if (this.soundBtn) {
       const muted = !state.soundEnabled;
       const label = muted ? locale.unmuteSound : locale.muteSound;
@@ -1019,7 +1533,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
       this.soundBtn.setAttribute('aria-pressed', String(muted));
     }
     if (this.fullscreenBtn) {
-      const isFs = typeof document !== 'undefined' && document.fullscreenElement === this.host;
+      const isFs = this.getFullscreenElement() === this.host;
       const label = isFs ? locale.exitFullscreen : locale.enterFullscreen;
       this.fullscreenBtn.innerHTML = isFs ? UI_ICONS.exitFullscreen : UI_ICONS.fullscreen;
       this.fullscreenBtn.setAttribute('aria-label', label);
@@ -1030,16 +1544,40 @@ export class DefaultReaderUI implements PaivaBookUIController {
 
   private toggleFullscreen(): void {
     if (!this.host || typeof document === 'undefined') return;
-    if (document.fullscreenElement === this.host) {
+    if (this.getFullscreenElement() === this.host) {
       void document.exitFullscreen?.();
     } else {
       void this.host.requestFullscreen?.();
     }
   }
 
+  private syncToolbarInset(): void {
+    if (!this.book) return;
+    if (
+      !this.toolbarEl ||
+      this.options.toolbar?.visible === false ||
+      this.toolbarEl.getAttribute('data-pb-hidden') === 'true'
+    ) {
+      this.book.setStageInset({});
+      return;
+    }
+    const rectHeight = this.toolbarEl.getBoundingClientRect().height || this.toolbarEl.offsetHeight || 0;
+    if (rectHeight <= 0) {
+      this.book.setStageInset({});
+      return;
+    }
+    const pos = this.options.toolbar?.position ?? 'bottom';
+    const margin = this.options.toolbar?.variant === 'docked' ? 0 : 16;
+    const inset = Math.round(rectHeight + margin + 8);
+    this.book.setStageInset(pos === 'top' ? { top: inset } : { bottom: inset });
+  }
+
   private showToolbarTemporarily(): void {
     if (!this.toolbarEl) return;
+    const wasHidden = this.toolbarEl.getAttribute('data-pb-hidden') === 'true';
     this.toolbarEl.removeAttribute('data-pb-hidden');
+    if (wasHidden) this.syncToolbarInset();
+
     if (this.autoHideTimer !== null) {
       clearTimeout(this.autoHideTimer);
       this.autoHideTimer = null;
@@ -1052,6 +1590,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
         const focused = this.toolbarEl.matches(':focus-within');
         if (!hovered && !focused && !this.openDrawer) {
           this.toolbarEl.setAttribute('data-pb-hidden', 'true');
+          this.syncToolbarInset();
         }
       }, ms);
     }
@@ -1084,11 +1623,17 @@ export class DefaultReaderUI implements PaivaBookUIController {
       clearTimeout(this.autoHideTimer);
       this.autoHideTimer = null;
     }
+    if (this.splashHideTimer !== null) {
+      clearTimeout(this.splashHideTimer);
+      this.splashHideTimer = null;
+    }
     for (const unsub of this.unsubs) unsub();
     this.unsubs.length = 0;
 
     this.thumbObserver?.disconnect();
     this.thumbObserver = null;
+    this.toolbarResizeObserver?.disconnect();
+    this.toolbarResizeObserver = null;
     this.clearSlotCleanups();
 
     if (this.root) {
@@ -1097,10 +1642,20 @@ export class DefaultReaderUI implements PaivaBookUIController {
       this.root = null;
     }
     if (this.host) {
+      this.host.removeEventListener('pointerdown', this.handleHostPointerDown);
       this.host.removeEventListener('pointermove', this.handleActivity);
+      this.host.removeEventListener('keydown', this.handleActivity);
+      this.host.removeEventListener('focusin', this.handleActivity);
     }
     if (typeof document !== 'undefined') {
       document.removeEventListener('fullscreenchange', this.handleFullscreenChange);
+    }
+    if (this.fullscreenRootNode) {
+      this.fullscreenRootNode.removeEventListener(
+        'fullscreenchange',
+        this.handleFullscreenChange,
+      );
+      this.fullscreenRootNode = null;
     }
     this.host = null;
     this.book = null;

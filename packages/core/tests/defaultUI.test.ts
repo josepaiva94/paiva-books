@@ -182,4 +182,206 @@ describe('DefaultReaderUI', () => {
     book.destroy();
     expect(cleanupSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('supports search drawer, bookmark toggle, watermarked thumbnails, active highlights, Escape/click-outside dismissal, and bookplate sanitization', async () => {
+    const container = document.createElement('div');
+    Object.defineProperty(container, 'clientWidth', { value: 1024 });
+    Object.defineProperty(container, 'clientHeight', { value: 768 });
+
+    const beforeRenderSpy = vi.fn();
+    const source: PageSource = {
+      ...createUiTestSource(6),
+      searchText: vi.fn(async (q: string) => [
+        { pageIndex: 4, snippet: `Result for ${q} on page 5` },
+      ]),
+    };
+
+    const ui = createDefaultUI({
+      thumbnails: { position: 'bottom' },
+      toolbar: {
+        items: ['toc', 'thumbnails', 'search', 'bookmark', 'prev', 'next'],
+      },
+    });
+
+    const book = new PaivaBook(container, {
+      source,
+      ui,
+      showCover: true,
+      plugins: [
+        {
+          name: 'thumb-wm-spy',
+          onBeforePageRender: beforeRenderSpy,
+        },
+      ],
+      branding: {
+        bookplate: {
+          enabled: true,
+          placement: 'overlay',
+          customHtml:
+            '<p onclick="alert(1)">Hello</p><script>window.__xss=1</script><a href="javascript:alert(1)">bad</a>',
+        },
+      },
+    });
+
+    await new Promise((r) => setTimeout(r, 30));
+
+    // Bookplate HTML sanitization
+    const bpBody = container.querySelector('.pb-bookplate-body');
+    expect(bpBody?.innerHTML).toContain('<p>Hello</p>');
+    expect(bpBody?.querySelector('script')).toBeNull();
+    expect(bpBody?.querySelector('p')?.getAttribute('onclick')).toBeNull();
+    expect(bpBody?.querySelector('a')?.getAttribute('href')).toBeNull();
+
+    // Bookmark toggle updates aria-pressed & state
+    const bookmarkBtn = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Bookmark this spread"]',
+    )!;
+    bookmarkBtn.click();
+    expect(book.getState().bookmarkedPage).toBe(0);
+    expect(bookmarkBtn.getAttribute('aria-pressed')).toBe('true');
+
+    // TOC aria-controls, active highlight, click-outside dismissal, and Escape from container focus
+    const tocBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Table of contents"]')!;
+    const tocDrawer = container.querySelector<HTMLElement>('[part="toc"]')!;
+    expect(tocBtn.getAttribute('aria-controls')).toBe(tocDrawer.id);
+
+    tocBtn.click();
+    await new Promise((r) => setTimeout(r, 10));
+    expect(tocDrawer.hidden).toBe(false);
+    expect(tocDrawer.querySelector('.pb-toc-item[aria-current="page"]')?.textContent).toContain(
+      'Introduction',
+    );
+
+    // Clicking outside on host closes open drawer
+    container.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    expect(tocDrawer.hidden).toBe(true);
+
+    // Re-open TOC and press Escape on container (KeyboardA11y -> ui.handleEscape) without resetting zoom
+    book.setZoom(2);
+    tocBtn.click();
+    expect(tocDrawer.hidden).toBe(false);
+    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(tocDrawer.hidden).toBe(true);
+    expect(book.getState().zoom).toBeCloseTo(2, 4);
+
+    // Thumbnails position="bottom", active page highlight, and pipeline hook invocation
+    const origIntersectionObserver = globalThis.IntersectionObserver;
+    class ImmediateIntersectionObserver {
+      private readonly cb: IntersectionObserverCallback;
+      constructor(cb: IntersectionObserverCallback) {
+        this.cb = cb;
+      }
+      observe(target: Element) {
+        this.cb(
+          [{ isIntersecting: true, target } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    }
+    globalThis.IntersectionObserver =
+      ImmediateIntersectionObserver as unknown as typeof IntersectionObserver;
+
+    try {
+      const thumbsBtn = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="Page thumbnails"]',
+      )!;
+      const thumbsDrawer = container.querySelector<HTMLElement>('[part="thumbnails"]')!;
+      expect(thumbsDrawer.getAttribute('data-pb-drawer-pos')).toBe('bottom');
+      const callsBeforeThumbs = beforeRenderSpy.mock.calls.length;
+      thumbsBtn.click();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(beforeRenderSpy.mock.calls.length).toBeGreaterThan(callsBeforeThumbs);
+      expect(
+        thumbsDrawer.querySelector('.pb-thumb-btn[aria-current="page"]')?.getAttribute('data-page-index'),
+      ).toBe('0');
+    } finally {
+      globalThis.IntersectionObserver = origIntersectionObserver;
+    }
+
+    // Search drawer submits query and navigates on hit click
+    const searchBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Search book"]')!;
+    searchBtn.click();
+    const searchDrawer = container.querySelector<HTMLElement>('[part="search"]')!;
+    const searchInput = searchDrawer.querySelector<HTMLInputElement>('.pb-search-input')!;
+    const searchForm = searchDrawer.querySelector<HTMLFormElement>('.pb-search-form')!;
+    searchInput.value = 'anatomy';
+    searchForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 20));
+
+    const hitBtn = searchDrawer.querySelector<HTMLButtonElement>('.pb-search-hit');
+    expect(hitBtn?.textContent).toContain('Result for anatomy');
+    hitBtn?.click();
+    expect(book.getState().currentPage).toBe(3);
+
+    book.destroy();
+  });
+
+  it('supports Shadow DOM fullscreen detection and displays a recoverable error toast on page render failure', async () => {
+    const hostParent = document.createElement('div');
+    const shadow = hostParent.attachShadow({ mode: 'open' });
+    const stage = document.createElement('div');
+    Object.defineProperty(stage, 'clientWidth', { value: 1024 });
+    Object.defineProperty(stage, 'clientHeight', { value: 768 });
+    shadow.appendChild(stage);
+    document.body.appendChild(hostParent);
+
+    let fsEl: Element | null = null;
+    Object.defineProperty(shadow, 'fullscreenElement', {
+      configurable: true,
+      get: () => fsEl,
+    });
+    stage.requestFullscreen = vi.fn(async () => {
+      fsEl = stage;
+      shadow.dispatchEvent(new Event('fullscreenchange'));
+    });
+    const prevExitFs = document.exitFullscreen;
+    document.exitFullscreen = vi.fn(async () => {
+      fsEl = null;
+      shadow.dispatchEvent(new Event('fullscreenchange'));
+    });
+
+    try {
+      const ui = createDefaultUI({ toolbar: { items: ['fullscreen', 'prev', 'next'] } });
+      const book = new PaivaBook(stage, {
+        source: createUiTestSource(4),
+        ui,
+      });
+
+      await new Promise((r) => setTimeout(r, 25));
+
+      const fsBtn = stage.querySelector<HTMLButtonElement>('button[aria-label="Enter fullscreen"]')!;
+      fsBtn.click();
+      await new Promise((r) => setTimeout(r, 10));
+      expect(stage.querySelector('button[aria-label="Exit fullscreen"]')?.getAttribute('aria-pressed')).toBe(
+        'true',
+      );
+
+      // Click again to exit fullscreen using shadowRoot.fullscreenElement detection
+      stage.querySelector<HTMLButtonElement>('button[aria-label="Exit fullscreen"]')!.click();
+      await new Promise((r) => setTimeout(r, 10));
+      expect(stage.querySelector('button[aria-label="Enter fullscreen"]')?.getAttribute('aria-pressed')).toBe(
+        'false',
+      );
+
+      // Recoverable render error shows .pb-toast instead of wiping the stage with .pb-error-card
+      (book as unknown as { bus: { emit: (k: string, v: unknown) => void } }).bus.emit('sourceError', {
+        error: new Error('Page decode timeout'),
+        pageIndex: 1,
+        recoverable: true,
+        phase: 'render',
+      });
+      expect(stage.querySelector('.pb-toast')?.textContent).toContain('Page decode timeout');
+      expect(stage.querySelector('.pb-error-card')).toBeNull();
+
+      book.destroy();
+    } finally {
+      document.exitFullscreen = prevExitFs;
+      hostParent.remove();
+    }
+  });
 });

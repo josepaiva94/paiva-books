@@ -76,6 +76,29 @@ describe('resolveTheme', () => {
       expect(cssVar.startsWith('--pb-')).toBe(true);
     }
   });
+
+  it('defines brandOnPrimary and hoverBg on every preset and uses internal --_pb-* defaults in theme.css', async () => {
+    for (const [name, preset] of Object.entries(THEME_PRESETS)) {
+      expect(preset.brandOnPrimary.length, `${name}.brandOnPrimary`).toBeGreaterThan(0);
+      expect(preset.hoverBg.length, `${name}.hoverBg`).toBeGreaterThan(0);
+    }
+    expect(THEME_PRESETS['high-contrast'].hoverBg).not.toBe('#ffffff');
+
+    const fsModuleId = 'node:fs';
+    const { existsSync, readFileSync } = (await import(/* @vite-ignore */ fsModuleId)) as {
+      existsSync: (path: string) => boolean;
+      readFileSync: (path: string, encoding: 'utf8') => string;
+    };
+    const cssPath = existsSync('src/ui/styles/theme.css')
+      ? 'src/ui/styles/theme.css'
+      : 'packages/core/src/ui/styles/theme.css';
+    const css = readFileSync(cssPath, 'utf8');
+    expect(css).toContain('--_pb-brand-primary:');
+    expect(css).toContain('var(--pb-brand-primary, var(--_pb-brand-primary))');
+    // Preset blocks must only assign --_pb-brand-primary, leaving --pb-brand-primary free to inherit outside forced-colors
+    const beforeForcedColors = css.split('@media (forced-colors: active)')[0] ?? '';
+    expect(beforeForcedColors).not.toMatch(/^\s*--pb-brand-primary:/m);
+  });
 });
 
 describe('mergeLocale', () => {
