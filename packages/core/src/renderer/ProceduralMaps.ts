@@ -26,6 +26,8 @@ export interface CoverFinishTextures {
   roughness: number;
   metalness: number;
   clearcoat: number;
+  clearcoatRoughness: number;
+  specularIntensity: number;
   dispose: () => void;
 }
 
@@ -39,20 +41,25 @@ export function createCoverFinishTextures(
     return {
       roughnessMap: null,
       normalMap: null,
-      roughness: 0.16,
+      roughness: 0.42,
       metalness: 0.04,
-      clearcoat: 0.85,
+      clearcoat: 0.28,
+      clearcoatRoughness: 0.44,
+      specularIntensity: 0.4,
       dispose: () => {},
     };
   }
 
   if (finish === 'matte' || finish === 'custom') {
+    const isMatte = finish === 'matte';
     return {
       roughnessMap: null,
       normalMap: null,
-      roughness: finish === 'matte' ? 0.78 : 0.65,
+      roughness: isMatte ? 0.82 : 0.68,
       metalness: 0.03,
       clearcoat: 0,
+      clearcoatRoughness: isMatte ? 0.6 : 0.5,
+      specularIntensity: isMatte ? 0.25 : 0.35,
       dispose: () => {},
     };
   }
@@ -134,9 +141,11 @@ export function createCoverFinishTextures(
   return {
     roughnessMap,
     normalMap,
-    roughness: finish === 'linen' ? 0.85 : 0.62,
+    roughness: finish === 'linen' ? 0.88 : 0.72,
     metalness: 0.04,
-    clearcoat: finish === 'leather' ? 0.14 : 0,
+    clearcoat: finish === 'leather' ? 0.06 : 0,
+    clearcoatRoughness: finish === 'linen' ? 0.6 : 0.55,
+    specularIntensity: finish === 'linen' ? 0.25 : 0.35,
     dispose: () => {
       for (const tex of disposables) tex.dispose();
     },

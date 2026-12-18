@@ -20,7 +20,9 @@ export interface CoverTurnSurface {
   coverFace: -1 | 0 | 1;
   roughness: number;
   clearcoat: number;
+  clearcoatRoughness: number;
   metalness: number;
+  specularIntensity: number;
 }
 
 export interface ActiveTurnPayload {
@@ -116,6 +118,7 @@ export class TurningSheet {
     } else {
       this.basePaperRoughness = 0.82;
     }
+    this.uniforms.uPaperRoughness.value = this.basePaperRoughness;
     if (this.uniforms.uCoverFace.value === 0) {
       this.material.roughness = this.basePaperRoughness;
     }
@@ -136,14 +139,19 @@ export class TurningSheet {
     this.setGeometryForSide(sideSign);
     if (coverSurface && coverSurface.coverFace !== 0) {
       this.uniforms.uCoverFace.value = coverSurface.coverFace;
+      this.uniforms.uPaperRoughness.value = this.basePaperRoughness;
       this.material.roughness = coverSurface.roughness;
       this.material.clearcoat = coverSurface.clearcoat;
+      this.material.clearcoatRoughness = coverSurface.clearcoatRoughness;
       this.material.metalness = coverSurface.metalness;
+      this.material.specularIntensity = coverSurface.specularIntensity;
     } else {
       this.uniforms.uCoverFace.value = 0;
       this.material.roughness = this.basePaperRoughness;
       this.material.clearcoat = 0;
+      this.material.clearcoatRoughness = 0.5;
       this.material.metalness = 0.02;
+      this.material.specularIntensity = 0.25;
     }
     const pageWidth = this.uniforms.uPageWidth.value;
     const pageHeight = this.uniforms.uPageHeight.value;

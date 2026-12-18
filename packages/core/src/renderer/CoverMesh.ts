@@ -56,16 +56,20 @@ export class CoverMesh {
   private readonly spineMat: THREE.MeshPhysicalMaterial;
   private readonly frontEndpaperMat: THREE.MeshStandardMaterial;
   private readonly backEndpaperMat: THREE.MeshStandardMaterial;
-  private readonly frontInnerPageMat: THREE.MeshStandardMaterial;
-  private readonly backInnerPageMat: THREE.MeshStandardMaterial;
+  private readonly frontInnerPageMat: THREE.MeshPhysicalMaterial;
+  private readonly backInnerPageMat: THREE.MeshPhysicalMaterial;
 
   private finishTextures: CoverFinishTextures | null = null;
   private customTextures: THREE.Texture[] = [];
   private hasExplicitFrontTexture = false;
   private hasExplicitBackTexture = false;
+  private hasExplicitNormalMap = false;
+  private hasExplicitRoughnessMap = false;
   private baseCoverRoughness = 0.78;
   private baseCoverMetalness = 0.04;
   private baseCoverClearcoat = 0;
+  private baseCoverClearcoatRoughness = 0.5;
+  private baseCoverSpecularIntensity = 0.35;
 
   private pageWidth: number;
   private pageHeight: number;
@@ -100,20 +104,26 @@ export class CoverMesh {
       roughness: 0.88,
       metalness: 0.02,
     });
-    this.frontInnerPageMat = new THREE.MeshStandardMaterial({
+    this.frontInnerPageMat = new THREE.MeshPhysicalMaterial({
       color: '#fcfaf5',
       map: getFallbackPageTexture(),
       roughness: 0.82,
       metalness: 0.02,
+      clearcoat: 0,
+      clearcoatRoughness: 0.5,
+      specularIntensity: 0.25,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
-    this.backInnerPageMat = new THREE.MeshStandardMaterial({
+    this.backInnerPageMat = new THREE.MeshPhysicalMaterial({
       color: '#fcfaf5',
       map: getFallbackPageTexture(),
       roughness: 0.82,
       metalness: 0.02,
+      clearcoat: 0,
+      clearcoatRoughness: 0.5,
+      specularIntensity: 0.25,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -197,10 +207,16 @@ export class CoverMesh {
     const roughness = coverOpts?.roughness ?? this.finishTextures.roughness;
     const metalness = coverOpts?.metalness ?? this.finishTextures.metalness;
     const clearcoat = this.finishTextures.clearcoat ?? 0;
+    const clearcoatRoughness = this.finishTextures.clearcoatRoughness;
+    const specularIntensity = this.finishTextures.specularIntensity;
 
     this.baseCoverRoughness = roughness;
     this.baseCoverMetalness = metalness;
     this.baseCoverClearcoat = clearcoat;
+    this.baseCoverClearcoatRoughness = clearcoatRoughness;
+    this.baseCoverSpecularIntensity = specularIntensity;
+    this.hasExplicitNormalMap = Boolean(coverOpts?.normalMap);
+    this.hasExplicitRoughnessMap = Boolean(coverOpts?.roughnessMap);
 
     const customNormal = coverOpts?.normalMap
       ? loadTextureInput(coverOpts.normalMap, false)
@@ -222,7 +238,9 @@ export class CoverMesh {
       mat.color.set(texInput ? '#ffffff' : (colorOverride ?? baseColor));
       mat.roughness = roughness;
       mat.metalness = customMetal ? Math.max(metalness, 0.82) : metalness;
-      mat.clearcoat = this.finishTextures?.clearcoat ?? 0;
+      mat.clearcoat = clearcoat;
+      mat.clearcoatRoughness = clearcoatRoughness;
+      mat.specularIntensity = specularIntensity;
       mat.normalMap = customNormal;
       mat.normalScale.setScalar(coverOpts?.normalScale ?? 0.65);
       mat.roughnessMap = customRough;
@@ -300,12 +318,24 @@ export class CoverMesh {
     this.backBoard.visible = showBack;
   }
 
-  getOuterCoverSurface(): { roughness: number; clearcoat: number; metalness: number } {
+  getOuterCoverSurface(): {
+    roughness: number;
+    clearcoat: number;
+    clearcoatRoughness: number;
+    metalness: number;
+    specularIntensity: number;
+  } {
     return {
       roughness: this.baseCoverRoughness,
       clearcoat: this.baseCoverClearcoat,
+      clearcoatRoughness: this.baseCoverClearcoatRoughness,
       metalness: this.baseCoverMetalness,
+      specularIntensity: this.baseCoverSpecularIntensity,
     };
+  }
+
+  getClosedSurfaceY(totalBlockThickness: number): number {
+    return this.boardThickness * 2 + totalBlockThickness + CLOSED_BOARD_CLEARANCE;
   }
 
   applyPaperOptions(paper?: PaperMaterialOptions): void {
@@ -461,6 +491,12 @@ export class CoverMesh {
       mat.color.set('#ffffff');
       mat.metalnessMap = null;
       mat.metalness = this.baseCoverMetalness;
+      if (!this.hasExplicitRoughnessMap) {
+        mat.roughnessMap = null;
+      }
+      if (!this.hasExplicitNormalMap) {
+        mat.normalScale.setScalar(0.16);
+      }
     }
     mat.needsUpdate = true;
   }

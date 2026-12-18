@@ -8,6 +8,7 @@ export class LightingRig {
   private readonly ambientLight: THREE.AmbientLight;
   private readonly keyLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
+  private readonly counterFillLight: THREE.DirectionalLight;
   private readonly rimLight: THREE.DirectionalLight;
 
   private readonly groundGeometry: THREE.PlaneGeometry;
@@ -32,10 +33,14 @@ export class LightingRig {
     this.keyLight.shadow.normalBias = 0.015;
 
     this.fillLight = new THREE.DirectionalLight('#dbeafe', 0.45);
-    this.fillLight.position.set(-2.5, 2.8, 1.8);
+    this.fillLight.position.set(-2.8, 3.2, 1.8);
+
+    this.counterFillLight = new THREE.DirectionalLight('#dbeafe', 0.24);
+    this.counterFillLight.position.set(2.8, 3.2, 1.8);
+    this.counterFillLight.castShadow = false;
 
     this.rimLight = new THREE.DirectionalLight('#ffffff', 0.35);
-    this.rimLight.position.set(0.2, 2.4, -3.2);
+    this.rimLight.position.set(0.0, 3.6, -2.8);
 
     this.groundGeometry = new THREE.PlaneGeometry(24, 24);
     this.groundGeometry.rotateX(-Math.PI / 2);
@@ -55,6 +60,7 @@ export class LightingRig {
       this.ambientLight,
       this.keyLight,
       this.fillLight,
+      this.counterFillLight,
       this.rimLight,
       this.groundMesh,
     );
@@ -76,6 +82,9 @@ export class LightingRig {
 
     this.fillLight.color.set(rig.fillLightColor);
     this.fillLight.intensity = rig.fillLightIntensity;
+
+    this.counterFillLight.color.set(rig.fillLightColor);
+    this.counterFillLight.intensity = rig.fillLightIntensity * 0.52;
 
     this.rimLight.color.set(rig.rimLightColor);
     this.rimLight.intensity = rig.rimLightIntensity;

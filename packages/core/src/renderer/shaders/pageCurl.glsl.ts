@@ -19,6 +19,7 @@ export interface PageCurlUniforms {
   uGrainIntensity: THREE.IUniform<number>;
   uGutterAO: THREE.IUniform<number>;
   uCoverFace: THREE.IUniform<number>;
+  uPaperRoughness: THREE.IUniform<number>;
 }
 
 let fallbackWhiteTexture: THREE.DataTexture | null = null;
@@ -76,6 +77,7 @@ export function createPageCurlUniforms(
     uGrainIntensity: { value: 0.15 },
     uGutterAO: { value: 0.35 },
     uCoverFace: { value: 0 },
+    uPaperRoughness: { value: 0.82 },
   };
 }
 
@@ -151,10 +153,12 @@ export function createPageCurlMaterial(
     roughness: options?.roughness ?? 0.82,
     metalness: 0.02,
     clearcoat: 0,
+    clearcoatRoughness: 0.5,
+    specularIntensity: 0.25,
     side: THREE.DoubleSide,
   });
 
-  material.customProgramCacheKey = () => 'paiva-page-curl-physical-v3';
+  material.customProgramCacheKey = () => 'paiva-page-curl-physical-v4';
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -199,6 +203,7 @@ export function createPageCurlMaterial(
         uniform float uSpineRotation;
         uniform float uSideSign;
         uniform float uCoverFace;
+        uniform float uPaperRoughness;
         varying vec2 vCurlUv;
 
         float paivaPaperNoise(vec2 p) {
@@ -229,6 +234,37 @@ export function createPageCurlMaterial(
           float grain = (paivaPaperNoise(sampleUv * 420.0) - 0.5) * 0.055 * uGrainIntensity;
           float aoFactor = 1.0 - uGutterAO * exp(-sampleUv.x / 0.14) * (1.0 - 0.85 * sin(clamp(uSpineRotation, 0.0, 3.14159265)));
           diffuseColor.rgb *= pageTexel.rgb * uPaperTint * aoFactor * (1.0 + grain);
+        }
+        `,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        /* glsl */ `
+        #include <roughnessmap_fragment>
+        if (abs(uCoverFace) > 0.5 && !isCoverSide) {
+          roughnessFactor = uPaperRoughness;
+        }
+        `,
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        /* glsl */ `
+        #include <metalnessmap_fragment>
+        if (abs(uCoverFace) > 0.5 && !isCoverSide) {
+          metalnessFactor = 0.02;
+        }
+        `,
+      )
+      .replace(
+        '#include <lights_physical_fragment>',
+        /* glsl */ `
+        #include <lights_physical_fragment>
+        if (abs(uCoverFace) > 0.5 && !isCoverSide) {
+          #ifdef USE_CLEARCOAT
+          material.clearcoat = 0.0;
+          #endif
+          material.specularF90 = 0.25;
+          material.specularColor = mix(vec3(0.04 * 0.25), diffuseColor.rgb, 0.02);
         }
         `,
       );

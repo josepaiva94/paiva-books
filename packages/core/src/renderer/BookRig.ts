@@ -737,6 +737,18 @@ export class BookRig {
   }
 
   getActiveStackPlaneY(): number {
+    if (
+      this.stateModel.getShowCover() &&
+      this.stateModel.getMode() !== 'single' &&
+      this.stateModel.getOpenFactor(this.continuousSpread) < 0.05
+    ) {
+      const dist = this.stateModel.getSheetDistribution(this.continuousSpread);
+      const heights = computeStackHeights(dist.totalSheets, dist.leftSheets, {
+        minThickness: this.materialsOptions.minThickness,
+        maxThickness: this.materialsOptions.maxThickness,
+      });
+      return this.coverMesh.getClosedSurfaceY(heights.blockThickness);
+    }
     return Math.max(this.stackMesh.getLeftTopY(), this.stackMesh.getRightTopY());
   }
 

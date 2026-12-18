@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { LIGHTING_PRESETS, resolveTheme } from '../src/branding/themeDefaults';
 import { BookStateModel } from '../src/engine/BookState';
 import { BookRig } from '../src/renderer/BookRig';
 import { CoverMesh } from '../src/renderer/CoverMesh';
 import { evaluatePageCurl } from '../src/renderer/curlMath';
+import { LightingRig } from '../src/renderer/LightingRig';
 import { PageStackMesh } from '../src/renderer/PageStackMesh';
+import { createCoverFinishTextures } from '../src/renderer/ProceduralMaps';
 import { RibbonMesh } from '../src/renderer/RibbonMesh';
 import type { PageCurlUniforms } from '../src/renderer/shaders/pageCurl.glsl';
 import type { TurningSheetPool } from '../src/renderer/TurningSheet';
@@ -356,17 +359,22 @@ describe('CoverMesh & BookRig kinematics', () => {
     });
 
     const frontBoard = rig.group.getObjectByName('frontBoard') as THREE.Mesh;
+    const frontOuterMat = (frontBoard.material as THREE.Material[])[3] as THREE.MeshPhysicalMaterial;
     const sheetPool = (rig as unknown as { sheetPool: TurningSheetPool }).sheetPool;
 
-    // Frame 0 of cover open (0 -> 1): frontBoard hides immediately and TurningSheet adopts glossy cover PBR
+    // Frame 0 of cover open (0 -> 1): frontBoard hides immediately and TurningSheet matches frontOuterMat PBR
     rig.jumpToSpread(1, true);
     expect(frontBoard.visible).toBe(false);
     const openTurn = sheetPool.getActiveTurns()[0]!;
     const openMat = openTurn.sheet.mesh.material as THREE.MeshPhysicalMaterial;
     expect(openTurn.sheet.mesh.visible).toBe(true);
     expect(openTurn.sheet.uniforms.uCoverFace.value).toBe(1);
-    expect(openMat.roughness).toBeCloseTo(0.16, 4);
-    expect(openMat.clearcoat).toBeCloseTo(0.85, 4);
+    expect(openTurn.sheet.uniforms.uPaperRoughness.value).toBeCloseTo(0.82, 4);
+    expect(openMat.roughness).toBeCloseTo(frontOuterMat.roughness, 4);
+    expect(openMat.clearcoat).toBeCloseTo(frontOuterMat.clearcoat, 4);
+    expect(openMat.clearcoatRoughness).toBeCloseTo(frontOuterMat.clearcoatRoughness, 4);
+    expect(openMat.specularIntensity).toBeCloseTo(frontOuterMat.specularIntensity, 4);
+    expect(openMat.metalness).toBeCloseTo(frontOuterMat.metalness, 4);
 
     for (let i = 0; i < 150; i++) rig.update(1 / 60);
     expect(state.getSpreadInfo().spreadIndex).toBe(1);
@@ -376,20 +384,27 @@ describe('CoverMesh & BookRig kinematics', () => {
     rig.jumpToSpread(0, true);
     expect(frontBoard.visible).toBe(false);
     const closeTurn = sheetPool.getActiveTurns()[0]!;
+    const closeMat = closeTurn.sheet.mesh.material as THREE.MeshPhysicalMaterial;
     expect(closeTurn.sheet.uniforms.uCoverFace.value).toBe(-1);
-    expect((closeTurn.sheet.mesh.material as THREE.MeshPhysicalMaterial).clearcoat).toBeCloseTo(0.85, 4);
+    expect(closeTurn.sheet.uniforms.uPaperRoughness.value).toBeCloseTo(0.82, 4);
+    expect(closeMat.roughness).toBeCloseTo(frontOuterMat.roughness, 4);
+    expect(closeMat.clearcoat).toBeCloseTo(frontOuterMat.clearcoat, 4);
+    expect(closeMat.clearcoatRoughness).toBeCloseTo(frontOuterMat.clearcoatRoughness, 4);
+    expect(closeMat.specularIntensity).toBeCloseTo(frontOuterMat.specularIntensity, 4);
 
     for (let i = 0; i < 150; i++) rig.update(1 / 60);
     expect(state.getSpreadInfo().spreadIndex).toBe(0);
     expect(frontBoard.visible).toBe(true);
 
-    // Interior turn restores paper finish (uCoverFace = 0, clearcoat = 0)
+    // Interior turn restores paper finish (uCoverFace = 0, clearcoat = 0, specularIntensity = 0.25)
     rig.jumpToSpread(1, false);
     rig.jumpToSpread(2, true);
     const innerTurn = sheetPool.getActiveTurns()[0]!;
     const innerMat = innerTurn.sheet.mesh.material as THREE.MeshPhysicalMaterial;
     expect(innerTurn.sheet.uniforms.uCoverFace.value).toBe(0);
     expect(innerMat.clearcoat).toBe(0);
+    expect(innerMat.clearcoatRoughness).toBeCloseTo(0.5, 4);
+    expect(innerMat.specularIntensity).toBeCloseTo(0.25, 4);
     expect(innerMat.roughness).toBeCloseTo(0.82, 4);
 
     rig.dispose();
@@ -544,6 +559,103 @@ describe('CoverMesh & BookRig kinematics', () => {
 
         rig.dispose();
       }
+    }
+  });
+
+  it('bounds clearcoatRoughness and specularIntensity across every cover finish preset', () => {
+    for (const preset of ['glossy', 'leather', 'linen', 'matte', 'custom'] as const) {
+      const finish = createCoverFinishTextures(preset);
+      expect(finish.clearcoatRoughness).toBeGreaterThanOrEqual(0.3);
+      expect(finish.specularIntensity).toBeLessThanOrEqual(0.5);
+      finish.dispose();
+    }
+  });
+
+  it('softens procedural cover maps for dynamic artwork while preserving user-explicit maps', () => {
+    const dynTex = new THREE.DataTexture(new Uint8Array([240, 235, 225, 255]), 1, 1);
+
+    const dynamicCover = new CoverMesh(pageWidth, pageHeight, {
+      binding: 'hardcover',
+      cover: { finish: 'leather', color: '#2c1810' },
+    });
+    const dynamicFront = dynamicCover.group.getObjectByName('frontBoard') as THREE.Mesh;
+    const dynamicMat = (dynamicFront.material as THREE.Material[])[3] as THREE.MeshPhysicalMaterial;
+    expect(dynamicMat.roughnessMap).not.toBeNull();
+    expect(dynamicMat.normalScale.x).toBeCloseTo(0.65, 4);
+
+    dynamicCover.setCoverArtworkTexture('front', dynTex);
+    expect(dynamicMat.roughnessMap).toBeNull();
+    expect(dynamicMat.normalScale.x).toBeCloseTo(0.16, 4);
+
+    const explicitNormal = document.createElement('canvas');
+    const explicitRoughness = document.createElement('canvas');
+    const explicitCover = new CoverMesh(pageWidth, pageHeight, {
+      binding: 'hardcover',
+      cover: {
+        finish: 'leather',
+        normalMap: explicitNormal,
+        roughnessMap: explicitRoughness,
+        normalScale: 0.72,
+      },
+    });
+    const explicitFront = explicitCover.group.getObjectByName('frontBoard') as THREE.Mesh;
+    const explicitMat = (explicitFront.material as THREE.Material[])[3] as THREE.MeshPhysicalMaterial;
+    explicitCover.setCoverArtworkTexture('front', dynTex);
+    expect(explicitMat.roughnessMap).not.toBeNull();
+    expect(explicitMat.normalScale.x).toBeCloseTo(0.72, 4);
+
+    dynamicCover.dispose();
+    explicitCover.dispose();
+    dynTex.dispose();
+  });
+
+  it('keeps cover diffuse irradiance symmetric and non-collapsing across 0 to 88 degree tilt for all lighting presets', () => {
+    for (const presetName of Object.keys(LIGHTING_PRESETS) as Array<keyof typeof LIGHTING_PRESETS>) {
+      const resolved = resolveTheme({ lighting: presetName });
+      const rig = new LightingRig(resolved);
+
+      let ambientIrradiance = 0;
+      const dirLights: Array<{ dir: THREE.Vector3; intensity: number; color: THREE.Color }> = [];
+      rig.group.traverse((obj) => {
+        if (obj instanceof THREE.AmbientLight) {
+          ambientIrradiance += obj.intensity;
+        } else if (obj instanceof THREE.DirectionalLight) {
+          dirLights.push({
+            dir: obj.position.clone().normalize(),
+            intensity: obj.intensity,
+            color: obj.color.clone(),
+          });
+        }
+      });
+
+      const computeIrradiance = (normalX: number, normalY: number): number => {
+        const normal = new THREE.Vector3(normalX, normalY, 0).normalize();
+        let total = ambientIrradiance;
+        for (const light of dirLights) {
+          total += Math.max(0, normal.dot(light.dir)) * light.intensity;
+        }
+        return total;
+      };
+
+      const flatIrradiance = computeIrradiance(0, 1);
+      const tilt88Rad = (88 * Math.PI) / 180;
+      const front88 = computeIrradiance(-Math.sin(tilt88Rad), Math.cos(tilt88Rad));
+      const back88 = computeIrradiance(Math.sin(tilt88Rad), Math.cos(tilt88Rad));
+
+      expect(front88).toBeGreaterThanOrEqual(flatIrradiance * 0.55);
+      expect(back88).toBeGreaterThanOrEqual(flatIrradiance * 0.55);
+      expect(Math.abs(front88 - back88) / flatIrradiance).toBeLessThan(0.15);
+
+      // Verify chromatically consistent key vs fill light temperatures (no cool-blue vs warm-amber split)
+      const keyColor = new THREE.Color(resolved.lighting.keyLightColor);
+      const fillColor = new THREE.Color(resolved.lighting.fillLightColor);
+      const keyChroma = keyColor.b - keyColor.r;
+      const fillChroma = fillColor.b - fillColor.r;
+      expect(Math.abs(keyChroma - fillChroma)).toBeLessThan(0.05);
+      expect(Math.abs(keyColor.r - fillColor.r)).toBeLessThan(0.08);
+      expect(Math.abs(keyColor.b - fillColor.b)).toBeLessThan(0.05);
+
+      rig.dispose();
     }
   });
 });
