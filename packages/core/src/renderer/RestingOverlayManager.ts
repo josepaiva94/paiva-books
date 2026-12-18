@@ -3,6 +3,8 @@ import {
   computePerspectiveHomography,
   type ScreenPoint2D,
 } from '../adapters/html/RestingOverlay';
+import { DEFAULT_LOCALE } from '../branding/localeDefaults';
+import type { PaivaBookLocale } from '../types/locale';
 import type { PageInteractiveOverlay, PageSource } from '../types/source';
 import type { BookRig } from './BookRig';
 import type { CameraRig } from './CameraRig';
@@ -11,8 +13,21 @@ interface MountedSideOverlay {
   pageIndex: number | null;
   logicalWidth: number;
   logicalHeight: number;
+  hasDomMount: boolean;
+  lastTransform: string;
   cleanup?: () => void;
 }
+
+const OVERLAY_INTERACTION_CSS = `
+[data-pb-html-overlay-page] {
+  pointer-events: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+[data-pb-html-overlay-page] :is(a, button, input, textarea, select, option, label, [contenteditable="true"], [role="button"], [data-pb-interactive], p, h1, h2, h3, h4, h5, h6, li, span, blockquote, pre, code) {
+  pointer-events: auto;
+}
+`.trim();
 
 export class RestingOverlayManager {
   private readonly container: HTMLElement;
@@ -20,6 +35,7 @@ export class RestingOverlayManager {
   private readonly leftHost: HTMLDivElement;
   private readonly rightHost: HTMLDivElement;
   private readonly onNavigatePage: (pageIndex: number) => void;
+  private locale: PaivaBookLocale;
 
   private readonly projVec = new THREE.Vector3();
   private visible = true;
@@ -30,16 +46,25 @@ export class RestingOverlayManager {
     pageIndex: null,
     logicalWidth: 800,
     logicalHeight: 1130,
+    hasDomMount: false,
+    lastTransform: '',
   };
   private rightState: MountedSideOverlay = {
     pageIndex: null,
     logicalWidth: 800,
     logicalHeight: 1130,
+    hasDomMount: false,
+    lastTransform: '',
   };
 
-  constructor(container: HTMLElement, onNavigatePage: (pageIndex: number) => void) {
+  constructor(
+    container: HTMLElement,
+    onNavigatePage: (pageIndex: number) => void,
+    locale: PaivaBookLocale = DEFAULT_LOCALE,
+  ) {
     this.container = container;
     this.onNavigatePage = onNavigatePage;
+    this.locale = locale;
 
     if (!container.style.position) {
       container.style.position = 'relative';
@@ -50,13 +75,19 @@ export class RestingOverlayManager {
     this.layer.style.position = 'absolute';
     this.layer.style.inset = '0';
     this.layer.style.pointerEvents = 'none';
+    this.layer.style.touchAction = 'none';
     this.layer.style.overflow = 'hidden';
     this.layer.style.zIndex = '2';
+    this.layer.style.transition = 'opacity 120ms ease';
 
     this.leftHost = this.createSideHost('left');
     this.rightHost = this.createSideHost('right');
     this.layer.append(this.leftHost, this.rightHost);
     this.container.appendChild(this.layer);
+  }
+
+  setLocale(locale: PaivaBookLocale): void {
+    this.locale = locale;
   }
 
   private createSideHost(side: 'left' | 'right'): HTMLDivElement {
@@ -74,17 +105,10 @@ export class RestingOverlayManager {
   setVisible(visible: boolean): void {
     this.visible = visible;
     this.layer.style.visibility = visible ? 'visible' : 'hidden';
-    if (!visible) {
-      this.leftHost.style.pointerEvents = 'none';
-      this.rightHost.style.pointerEvents = 'none';
-    } else {
-      if (this.leftState.pageIndex !== null) {
-        this.leftHost.style.pointerEvents = 'auto';
-      }
-      if (this.rightState.pageIndex !== null) {
-        this.rightHost.style.pointerEvents = 'auto';
-      }
-    }
+    this.layer.style.opacity = visible ? '1' : '0';
+    // Hosts remain pointer-events: none so only interactive link/control descendants capture clicks
+    this.leftHost.style.pointerEvents = 'none';
+    this.rightHost.style.pointerEvents = 'none';
   }
 
   async syncSpread(
@@ -118,9 +142,12 @@ export class RestingOverlayManager {
     state.cleanup?.();
     state.cleanup = undefined;
     state.pageIndex = null;
+    state.hasDomMount = false;
+    state.lastTransform = '';
     host.replaceChildren();
     host.style.display = 'none';
     host.style.pointerEvents = 'none';
+    host.style.boxShadow = '';
   }
 
   private mountSide(
@@ -139,15 +166,25 @@ export class RestingOverlayManager {
     state.pageIndex = pageIndex;
     state.logicalWidth = logicalW;
     state.logicalHeight = logicalH;
+    state.hasDomMount = Boolean(overlay.mount);
 
     host.style.width = `${logicalW}px`;
     host.style.height = `${logicalH}px`;
     host.style.display = 'block';
-    host.style.pointerEvents = this.visible ? 'auto' : 'none';
+    host.style.pointerEvents = 'none';
+    host.style.boxShadow = state.hasDomMount
+      ? side === 'left'
+        ? 'inset -18px 0 24px -16px rgba(15, 23, 42, 0.22)'
+        : 'inset 18px 0 24px -16px rgba(15, 23, 42, 0.22)'
+      : '';
 
     const cleanups: Array<() => void> = [];
 
     if (overlay.mount) {
+      const styleEl = document.createElement('style');
+      styleEl.textContent = OVERLAY_INTERACTION_CSS;
+      host.appendChild(styleEl);
+
       const unmount = overlay.mount(host);
       if (typeof unmount === 'function') {
         cleanups.push(unmount);
@@ -173,13 +210,14 @@ export class RestingOverlayManager {
           anchor.style.top = topPct;
           anchor.style.width = widthPct;
           anchor.style.height = heightPct;
+          anchor.style.pointerEvents = 'auto';
           anchor.style.cursor = 'pointer';
           anchor.style.background = 'transparent';
           host.appendChild(anchor);
         } else if (link.targetPage !== undefined) {
           const btn = document.createElement('button');
           btn.type = 'button';
-          btn.setAttribute('aria-label', link.title ?? `Go to page ${link.targetPage + 1}`);
+          btn.setAttribute('aria-label', link.title ?? this.locale.goToPageLabel(link.targetPage + 1));
           btn.style.position = 'absolute';
           btn.style.left = leftPct;
           btn.style.top = topPct;
@@ -187,6 +225,7 @@ export class RestingOverlayManager {
           btn.style.height = heightPct;
           btn.style.padding = '0';
           btn.style.border = '0';
+          btn.style.pointerEvents = 'auto';
           btn.style.background = 'transparent';
           btn.style.cursor = 'pointer';
           const target = link.targetPage;
@@ -216,46 +255,52 @@ export class RestingOverlayManager {
       return;
     }
 
-    const { width: pageW, height: pageH } = bookRig.getPageDimensions();
-    const y = bookRig.getActiveStackPlaneY();
-    const halfH = pageH * 0.5;
-
     if (this.leftState.pageIndex !== null) {
+      const m = bookRig.getSideOverlayMetrics('left');
       const corners = this.projectQuad(
         cameraRig.camera,
         viewportWidth,
         viewportHeight,
         [
-          [-pageW, y, -halfH],
-          [0, y, -halfH],
-          [0, y, halfH],
-          [-pageW, y, halfH],
+          [m.minX, m.y, -m.halfH],
+          [m.maxX, m.y, -m.halfH],
+          [m.maxX, m.y, m.halfH],
+          [m.minX, m.y, m.halfH],
         ],
       );
-      this.leftHost.style.transform = computePerspectiveHomography(
+      const transform = computePerspectiveHomography(
         this.leftState.logicalWidth,
         this.leftState.logicalHeight,
         corners,
       );
+      if (transform !== this.leftState.lastTransform) {
+        this.leftState.lastTransform = transform;
+        this.leftHost.style.transform = transform;
+      }
     }
 
     if (this.rightState.pageIndex !== null) {
+      const m = bookRig.getSideOverlayMetrics('right');
       const corners = this.projectQuad(
         cameraRig.camera,
         viewportWidth,
         viewportHeight,
         [
-          [0, y, -halfH],
-          [pageW, y, -halfH],
-          [pageW, y, halfH],
-          [0, y, halfH],
+          [m.minX, m.y, -m.halfH],
+          [m.maxX, m.y, -m.halfH],
+          [m.maxX, m.y, m.halfH],
+          [m.minX, m.y, m.halfH],
         ],
       );
-      this.rightHost.style.transform = computePerspectiveHomography(
+      const transform = computePerspectiveHomography(
         this.rightState.logicalWidth,
         this.rightState.logicalHeight,
         corners,
       );
+      if (transform !== this.rightState.lastTransform) {
+        this.rightState.lastTransform = transform;
+        this.rightHost.style.transform = transform;
+      }
     }
   }
 

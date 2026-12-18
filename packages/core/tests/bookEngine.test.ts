@@ -179,4 +179,88 @@ describe('PaivaBook engine lifecycle', () => {
     expect(placeholder.getPageCount()).toBe(10);
     expect(placeholder.getPageAspectRatio(0)).toBe(0.7);
   });
+
+  it('syncs dynamic Page 0 aspect ratio after decode, recovers via reload(), manages bookmarks, and supports runtime setters & search', async () => {
+    const container = document.createElement('div');
+    Object.defineProperty(container, 'clientWidth', { value: 1024 });
+    Object.defineProperty(container, 'clientHeight', { value: 768 });
+
+    let initAttempts = 0;
+    let page0Ratio = 0.75;
+
+    const dynamicSource: PageSource = {
+      init: vi.fn(async () => {
+        initAttempts += 1;
+        if (initAttempts === 1) {
+          throw new Error('Transient network failure');
+        }
+      }),
+      getPageCount: () => 6,
+      getPageAspectRatio: (idx) => (idx === 0 ? page0Ratio : 0.75),
+      async renderPage(index, opts) {
+        if (index === 0) {
+          page0Ratio = 1.25;
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = index === 0 ? 125 : 75;
+        canvas.height = 100;
+        return {
+          surface: canvas,
+          width: canvas.width,
+          height: canvas.height,
+          scale: opts.scale,
+          quality: opts.quality,
+        };
+      },
+      searchText: vi.fn(async (q: string) => [{ pageIndex: 2, snippet: `Match for ${q}` }]),
+      dispose: vi.fn(),
+    };
+
+    const errorSpy = vi.fn();
+    const readySpy = vi.fn();
+    const bookmarkSpy = vi.fn();
+
+    const book = new PaivaBook(container, { source: dynamicSource });
+    book.on('sourceError', errorSpy);
+    book.on('ready', readySpy);
+    book.on('bookmarkChange', bookmarkSpy);
+
+    await new Promise((r) => setTimeout(r, 25));
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ phase: 'init', recoverable: false }),
+    );
+    expect(readySpy).not.toHaveBeenCalled();
+
+    // Reload recovers and syncs decoded Page 0 aspect ratio (1.25)
+    await book.reload();
+    expect(readySpy).toHaveBeenCalledTimes(1);
+    expect(book.getAspectRatio()).toBeCloseTo(1.25, 4);
+
+    // Bookmark state + events
+    book.setBookmark(2);
+    expect(book.getState().bookmarkedPage).toBe(2);
+    expect(bookmarkSpy).toHaveBeenLastCalledWith({ page: 2 });
+
+    await book.goToPage(2, { animate: false });
+    book.toggleBookmark();
+    expect(book.getState().bookmarkedPage).toBeNull();
+    expect(bookmarkSpy).toHaveBeenLastCalledWith({ page: null });
+
+    // Runtime mutators & search
+    book.setPhysics({ damping: 0.9, paperStiffness: 0.25 });
+    book.setInteraction({ wheelZoom: true, maxZoom: 4, minZoom: 0.8 });
+    expect(book.getZoomLimits()).toEqual({ minZoom: 0.8, maxZoom: 4 });
+    book.setStageInset({ top: 10, bottom: 56 });
+
+    const fakeUI = { mount: vi.fn(), update: vi.fn(), destroy: vi.fn() };
+    book.setUI(fakeUI);
+    expect(fakeUI.mount).toHaveBeenCalledTimes(1);
+    book.setUI(false);
+    expect(fakeUI.destroy).toHaveBeenCalledTimes(1);
+
+    const hits = await book.search('chapter');
+    expect(hits).toEqual([{ pageIndex: 2, snippet: 'Match for chapter' }]);
+
+    book.destroy();
+  });
 });

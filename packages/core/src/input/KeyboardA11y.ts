@@ -13,6 +13,8 @@ export interface KeyboardA11yOptions {
   onLastPage: () => void;
   onZoomDelta: (delta: number) => void;
   onResetView: () => void;
+  onPanDelta?: (dx: number, dy: number) => void;
+  isZoomed?: () => boolean;
   onEscape?: () => boolean;
 }
 
@@ -55,13 +57,35 @@ export class KeyboardA11y {
     switch (e.key) {
       case 'ArrowRight':
         e.preventDefault();
-        if (isRtl) this.options.onPrev();
-        else this.options.onNext();
+        if (e.shiftKey && this.options.isZoomed?.()) {
+          this.options.onPanDelta?.(0.14, 0);
+        } else if (isRtl) {
+          this.options.onPrev();
+        } else {
+          this.options.onNext();
+        }
         break;
       case 'ArrowLeft':
         e.preventDefault();
-        if (isRtl) this.options.onNext();
-        else this.options.onPrev();
+        if (e.shiftKey && this.options.isZoomed?.()) {
+          this.options.onPanDelta?.(-0.14, 0);
+        } else if (isRtl) {
+          this.options.onNext();
+        } else {
+          this.options.onPrev();
+        }
+        break;
+      case 'ArrowUp':
+        if (this.options.isZoomed?.()) {
+          e.preventDefault();
+          this.options.onPanDelta?.(0, -0.14);
+        }
+        break;
+      case 'ArrowDown':
+        if (this.options.isZoomed?.()) {
+          e.preventDefault();
+          this.options.onPanDelta?.(0, 0.14);
+        }
         break;
       case 'PageDown':
         e.preventDefault();
@@ -165,6 +189,10 @@ export class KeyboardA11y {
 
   setReducedMotion(mode: 'auto' | 'always' | 'never'): void {
     this.reducedMotionSetting = mode;
+  }
+
+  setKeyboardEnabled(enabled: boolean): void {
+    this.keyboardEnabled = enabled;
   }
 
   prefersReducedMotion(): boolean {

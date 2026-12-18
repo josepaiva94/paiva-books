@@ -1,3 +1,4 @@
+import { PerspectiveCamera } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { mergeLocale } from '../src/branding/localeDefaults';
 import { ThemeManager } from '../src/branding/ThemeManager';
@@ -121,6 +122,57 @@ describe('KeyboardA11y', () => {
     a11y.dispose();
     expect(container.querySelector('[data-pb-live-region]')).toBeNull();
   });
+
+  it('supports arrow-key panning when zoomed, Escape precedence via onEscape, and keyboard disable toggle', () => {
+    const container = document.createElement('div');
+    const onNext = vi.fn();
+    const onPrev = vi.fn();
+    const onResetView = vi.fn();
+    const onPanDelta = vi.fn();
+    let zoomed = true;
+    let escapeHandled = true;
+
+    const a11y = new KeyboardA11y({
+      container,
+      locale: mergeLocale(),
+      direction: 'ltr',
+      isZoomed: () => zoomed,
+      onNext,
+      onPrev,
+      onFirstPage: vi.fn(),
+      onLastPage: vi.fn(),
+      onZoomDelta: vi.fn(),
+      onPanDelta,
+      onEscape: () => escapeHandled,
+      onResetView,
+    });
+
+    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    container.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }),
+    );
+    expect(onPanDelta).toHaveBeenNthCalledWith(1, 0, -0.14);
+    expect(onPanDelta).toHaveBeenNthCalledWith(2, 0, 0.14);
+    expect(onPanDelta).toHaveBeenNthCalledWith(3, 0.14, 0);
+    expect(onNext).not.toHaveBeenCalled();
+
+    // When onEscape returns true (e.g. closing an open drawer), Escape does NOT reset view
+    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(onResetView).not.toHaveBeenCalled();
+
+    escapeHandled = false;
+    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(onResetView).toHaveBeenCalledTimes(1);
+
+    // Disabling keyboard shortcuts suppresses arrow navigation
+    zoomed = false;
+    a11y.setKeyboardEnabled(false);
+    container.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(onNext).not.toHaveBeenCalled();
+
+    a11y.dispose();
+  });
 });
 
 describe('GestureController', () => {
@@ -214,6 +266,248 @@ describe('GestureController', () => {
     canvas.dispatchEvent(pointer('pointerdown', 6, 402, 301));
     canvas.dispatchEvent(pointer('pointerup', 6, 402, 301));
     expect(onToggleZoom).toHaveBeenCalledTimes(1);
+
+    controller.dispose();
+  });
+
+  it('handles deferred curl deadzone, single-page backward initialProgress, Ctrl+wheel zoom, UI pass-through, and double-tap edge cancellation', async () => {
+    const container = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    const uiLayer = document.createElement('div');
+    uiLayer.setAttribute('data-pb-ui', '');
+    const uiBtn = document.createElement('button');
+    uiLayer.appendChild(uiBtn);
+
+    const overlayLayer = document.createElement('div');
+    overlayLayer.setAttribute('data-pb-resting-overlay', '');
+    const overlayLink = document.createElement('a');
+    overlayLink.href = '#section';
+    overlayLayer.appendChild(overlayLink);
+
+    container.append(canvas, overlayLayer, uiLayer);
+
+    const rect = {
+      left: 0,
+      top: 0,
+      width: 800,
+      height: 600,
+      right: 800,
+      bottom: 600,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    };
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(rect);
+
+    const stateModel = new BookStateModel({ pageCount: 6, mode: 'single', direction: 'ltr' });
+    stateModel.setCurrentPage(2);
+
+    let zoom = 1;
+    let pan = { panX: 0, panY: 0 };
+    const camera = new PerspectiveCamera(45, 800 / 600, 0.1, 100);
+    camera.position.set(0, 2.2, 0.6);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld(true);
+    camera.updateProjectionMatrix();
+
+    const setZoomSpy = vi.fn((z: number) => {
+      zoom = Math.min(3.5, Math.max(1, z));
+      return zoom;
+    });
+    const cameraRig = {
+      camera,
+      getZoom: () => zoom,
+      setZoom: setZoomSpy,
+      getPan: () => pan,
+      setPan: (x: number, y: number) => {
+        pan = { panX: x, panY: y };
+        return pan;
+      },
+      screenToBookPlane: vi.fn((clientX: number) => ({
+        x: clientX < 400 ? 0.08 : 0.92,
+        y: 0.05,
+        z: 0.1,
+      })),
+    } as unknown as CameraRig;
+
+    const beginDrag = vi.fn(() => true);
+    const updateDrag = vi.fn();
+    const releaseDrag = vi.fn();
+    const bookRig = {
+      getPageDimensions: () => ({ width: 1, height: 1.4 }),
+      getActiveStackPlaneY: () => 0.05,
+      getFramingMetrics: () => ({
+        pageWidth: 1,
+        pageHeight: 1.4,
+        totalWidth: 1.05,
+        centerX: 0.5,
+        bookThickness: 0.08,
+      }),
+      beginDrag,
+      updateDrag,
+      releaseDrag,
+    } as unknown as BookRig;
+
+    const onNext = vi.fn();
+    const onZoomChange = vi.fn();
+    const onToggleZoom = vi.fn();
+
+    const controller = new GestureController({
+      canvas,
+      eventTarget: container,
+      bookRig,
+      cameraRig,
+      stateModel,
+      onNext,
+      onZoomChange,
+      onToggleZoom,
+    });
+
+    const ptr = (type: string, pointerId: number, clientX: number, clientY: number) =>
+      new PointerEvent(type, {
+        pointerId,
+        clientX,
+        clientY,
+        pointerType: 'touch',
+        button: 0,
+        bubbles: true,
+      });
+
+    // Pointer events inside [data-pb-ui] or interactive overlay controls are ignored
+    uiBtn.dispatchEvent(ptr('pointerdown', 1, 700, 300));
+    overlayLink.dispatchEvent(ptr('pointerdown', 2, 100, 300));
+    expect(beginDrag).not.toHaveBeenCalled();
+
+    // Deferred 6px drag deadzone: small jitter must not beginDrag until > 6px
+    canvas.dispatchEvent(ptr('pointerdown', 3, 120, 300));
+    canvas.dispatchEvent(ptr('pointermove', 3, 122, 301));
+    expect(beginDrag).not.toHaveBeenCalled();
+
+    // Moving right past 6px near left edge in single-page mode starts backward curl around 0.48
+    canvas.dispatchEvent(ptr('pointermove', 3, 150, 300));
+    expect(beginDrag).toHaveBeenCalledWith('backward', expect.any(String), 0.48);
+    expect(updateDrag).toHaveBeenCalled();
+    canvas.dispatchEvent(ptr('pointerup', 3, 150, 300));
+    expect(releaseDrag).toHaveBeenCalled();
+
+    // Ctrl + wheel zooms and emits onZoomChange
+    const wheelEvent = new WheelEvent('wheel', {
+      deltaY: -120,
+      clientX: 450,
+      clientY: 300,
+      bubbles: true,
+    });
+    Object.defineProperty(wheelEvent, 'ctrlKey', { value: true });
+    canvas.dispatchEvent(wheelEvent);
+    expect(setZoomSpy).toHaveBeenCalled();
+    expect(onZoomChange).toHaveBeenCalled();
+
+    // Double-tap near right edge triggers zoom and cancels pending edge-tap page turn
+    zoom = 1;
+    canvas.dispatchEvent(ptr('pointerdown', 4, 720, 300));
+    canvas.dispatchEvent(ptr('pointerup', 4, 720, 300));
+    canvas.dispatchEvent(ptr('pointerdown', 5, 722, 300));
+    canvas.dispatchEvent(ptr('pointerup', 5, 722, 300));
+    expect(onToggleZoom).toHaveBeenCalledTimes(1);
+
+    await new Promise((r) => setTimeout(r, 240));
+    expect(onNext).not.toHaveBeenCalled();
+
+    controller.dispose();
+  });
+
+  it('clears active hover peel on right-click pointerdown and contextmenu', () => {
+    const container = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    container.appendChild(canvas);
+
+    const rect = {
+      left: 0,
+      top: 0,
+      width: 800,
+      height: 600,
+      right: 800,
+      bottom: 600,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    };
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(rect);
+
+    const stateModel = new BookStateModel({ pageCount: 6, direction: 'ltr' });
+    stateModel.setCurrentPage(1);
+
+    const camera = new PerspectiveCamera(45, 800 / 600, 0.1, 100);
+    camera.position.set(0, 2.2, 0.6);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld(true);
+    camera.updateProjectionMatrix();
+
+    const cameraRig = {
+      camera,
+      getZoom: () => 1,
+      setZoom: () => 1,
+      getPan: () => ({ panX: 0, panY: 0 }),
+      setPan: () => ({ panX: 0, panY: 0 }),
+      screenToBookPlane: () => ({ x: 0.9, y: 0.05, z: -0.4 }),
+    } as unknown as CameraRig;
+
+    const bookRig = {
+      getPageDimensions: () => ({ width: 1, height: 1.4 }),
+      getActiveStackPlaneY: () => 0.05,
+      beginDrag: vi.fn(() => false),
+      updateDrag: vi.fn(),
+      releaseDrag: vi.fn(),
+    } as unknown as BookRig;
+
+    const onHoverPeel = vi.fn();
+    const controller = new GestureController({
+      canvas,
+      eventTarget: container,
+      bookRig,
+      cameraRig,
+      stateModel,
+      onHoverPeel,
+    });
+
+    canvas.dispatchEvent(
+      new PointerEvent('pointermove', {
+        pointerId: 1,
+        clientX: 720,
+        clientY: 160,
+        pointerType: 'mouse',
+        bubbles: true,
+      }),
+    );
+    expect(onHoverPeel).toHaveBeenLastCalledWith('forward', 'top-right');
+
+    // Right-click pointerdown clears hover peel
+    canvas.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        pointerId: 1,
+        clientX: 720,
+        clientY: 160,
+        pointerType: 'mouse',
+        button: 2,
+        bubbles: true,
+      }),
+    );
+    expect(onHoverPeel).toHaveBeenLastCalledWith(null);
+
+    // Move back over edge, then trigger contextmenu event
+    canvas.dispatchEvent(
+      new PointerEvent('pointermove', {
+        pointerId: 1,
+        clientX: 720,
+        clientY: 160,
+        pointerType: 'mouse',
+        bubbles: true,
+      }),
+    );
+    expect(onHoverPeel).toHaveBeenLastCalledWith('forward', 'top-right');
+
+    container.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+    expect(onHoverPeel).toHaveBeenLastCalledWith(null);
 
     controller.dispose();
   });
