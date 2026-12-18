@@ -163,7 +163,7 @@ export function createInteractiveHtmlPages(): HtmlPageInput[] {
       <p style="font-size:20px;line-height:1.7;color:#44403c;">Every paragraph inside this HTML layout can be highlighted natively in the browser while resting flat, then immediately hands off to WebGL2 shaders the instant you grab a corner to curl.</p>
       <label style="display:block;margin-top:24px;font-family:system-ui,sans-serif;font-size:15px;font-weight:600;">
         Reader Note:
-        <input type="text" placeholder="Type directly on the 3D page..." style="display:block;width:100%;margin-top:8px;padding:12px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;box-sizing:border-box;" />
+        <input id="pb-demo-reader-note" name="reader-note" type="text" placeholder="Type directly on the 3D page..." style="display:block;width:100%;margin-top:8px;padding:12px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;box-sizing:border-box;" />
       </label>
     </div>`,
     `<div style="height:100%;padding:56px;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;box-sizing:border-box;">
