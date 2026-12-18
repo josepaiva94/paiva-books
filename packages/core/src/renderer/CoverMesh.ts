@@ -65,6 +65,8 @@ export class CoverMesh {
   private readonly spineMat: THREE.MeshPhysicalMaterial;
   private readonly frontEndpaperMat: THREE.MeshStandardMaterial;
   private readonly backEndpaperMat: THREE.MeshStandardMaterial;
+  private readonly frontEndpaperBaseColor = new THREE.Color('#ffffff');
+  private readonly backEndpaperBaseColor = new THREE.Color('#ffffff');
   private readonly frontInnerUniforms: PageCurlUniforms;
   private readonly backInnerUniforms: PageCurlUniforms;
   private readonly frontInnerPageMat: THREE.MeshPhysicalMaterial;
@@ -104,6 +106,8 @@ export class CoverMesh {
   private singlePageClosedCover = false;
   private showFrontBoard = true;
   private showBackBoard = true;
+  private lastOpenFactor = 1;
+  private lastClosedSide: 'front' | 'back' | 'none' = 'none';
   private lastMaterials: BookMaterialOptions | undefined;
   private bookplate: BookplateOptions | undefined;
   private readonly onTextureLoaded?: () => void;
@@ -227,6 +231,7 @@ export class CoverMesh {
     if (this.singlePageMode === single) return;
     this.singlePageMode = single;
     this.applyBoardVisibility();
+    this.syncEndpaperCavityAO();
   }
 
   setSinglePageCoverMode(onClosedCover: boolean): void {
@@ -253,6 +258,7 @@ export class CoverMesh {
         ? this.bookplate
         : undefined,
     );
+    this.syncEndpaperCavityAO();
   }
 
   applyMaterials(materials?: BookMaterialOptions): void {
@@ -416,6 +422,7 @@ export class CoverMesh {
         ? this.bookplate
         : undefined,
     );
+    this.syncEndpaperCavityAO();
     this.applyPaperOptions(materials?.paper);
 
     this.syncGeometrySizing();
@@ -426,6 +433,8 @@ export class CoverMesh {
     config?: EndpaperConfig,
     bookplate?: BookplateOptions,
   ): void {
+    const baseColor =
+      mat === this.frontEndpaperMat ? this.frontEndpaperBaseColor : this.backEndpaperBaseColor;
     if (config?.image && !bookplate) {
       const tex = loadTextureInput(config.image, true, () => this.onTextureLoaded?.());
       if (config.repeat) {
@@ -435,19 +444,48 @@ export class CoverMesh {
       }
       this.endpaperTextures.push(tex);
       mat.map = tex;
-      mat.color.set('#ffffff');
+      baseColor.set('#ffffff');
+      mat.color.copy(baseColor);
     } else {
       const tex = createEndpaperTexture(config, bookplate);
       if (tex) {
         this.endpaperTextures.push(tex);
         mat.map = tex;
-        mat.color.set('#ffffff');
+        baseColor.set('#ffffff');
+        mat.color.copy(baseColor);
       } else {
         mat.map = null;
-        mat.color.set(config?.color ?? '#efe9dc');
+        baseColor.set(config?.color ?? '#efe9dc');
+        mat.color.copy(baseColor);
       }
     }
     mat.needsUpdate = true;
+  }
+
+  private syncEndpaperCavityAO(): void {
+    if (this.singlePageMode || this.lastClosedSide === 'none') {
+      this.frontEndpaperMat.color.copy(this.frontEndpaperBaseColor);
+      this.frontEndpaperMat.envMapIntensity = 1;
+      this.backEndpaperMat.color.copy(this.backEndpaperBaseColor);
+      this.backEndpaperMat.envMapIntensity = 1;
+      return;
+    }
+
+    // Occlude both diffuse albedo and IBL specular on the resting bottom endpaper buried inside
+    // the closed cover cavity, ramping smoothly to full brightness by openFactor = 0.35.
+    const cavityAO = 0.02 + 0.98 * smoothstep(0.0, 0.35, this.lastOpenFactor);
+
+    if (this.lastClosedSide === 'front') {
+      this.frontEndpaperMat.color.copy(this.frontEndpaperBaseColor);
+      this.frontEndpaperMat.envMapIntensity = 1;
+      this.backEndpaperMat.color.copy(this.backEndpaperBaseColor).multiplyScalar(cavityAO);
+      this.backEndpaperMat.envMapIntensity = cavityAO;
+    } else {
+      this.backEndpaperMat.color.copy(this.backEndpaperBaseColor);
+      this.backEndpaperMat.envMapIntensity = 1;
+      this.frontEndpaperMat.color.copy(this.frontEndpaperBaseColor).multiplyScalar(cavityAO);
+      this.frontEndpaperMat.envMapIntensity = cavityAO;
+    }
   }
 
   getBoardThickness(): number {
@@ -637,6 +675,10 @@ export class CoverMesh {
       this.spineMesh.position.set(posX, posY, 0);
       this.spineMesh.rotation.set(0, 0, 0);
     }
+
+    this.lastOpenFactor = f;
+    this.lastClosedSide = closedSide;
+    this.syncEndpaperCavityAO();
   }
 
   /** Direct texture assignment for dynamic front/back cover faces (e.g. from PageSource page 0 / last) */

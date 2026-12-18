@@ -1005,4 +1005,106 @@ describe('CoverMesh & BookRig kinematics', () => {
 
     rig.dispose();
   });
+
+  it('applies smooth closed-cavity occlusion to occluded interior endpapers across bindings and directions', () => {
+    for (const binding of ['softcover', 'hardcover'] as const) {
+      for (const direction of ['ltr', 'rtl'] as const) {
+        const endpaperColor = binding === 'softcover' ? '#fff1f2' : '#f3ead8';
+        const cover = new CoverMesh(pageWidth, pageHeight, {
+          binding,
+          endpapers: {
+            front: { pattern: 'solid', color: endpaperColor },
+            back: { pattern: 'solid', color: endpaperColor },
+          },
+        });
+        cover.setDirection(direction);
+
+        const frontBoard = cover.group.getObjectByName('frontBoard') as THREE.Mesh;
+        const backBoard = cover.group.getObjectByName('backBoard') as THREE.Mesh;
+        const frontEndpaperMat = (frontBoard.material as THREE.Material[])[2] as THREE.MeshStandardMaterial;
+        const backEndpaperMat = (backBoard.material as THREE.Material[])[2] as THREE.MeshStandardMaterial;
+
+        const expectedBase = new THREE.Color(endpaperColor);
+
+        // Closed on front cover: backBoard +Y endpaper lip is shadowed, frontEndpaperMat stays unoccluded
+        cover.updateKinematics(0, 'front', 0.012);
+        expect(backEndpaperMat.color.r).toBeLessThan(0.05);
+        expect(backEndpaperMat.color.g).toBeLessThan(0.05);
+        expect(backEndpaperMat.color.b).toBeLessThan(0.05);
+        expect(backEndpaperMat.envMapIntensity).toBeCloseTo(0.02, 5);
+        expect(frontEndpaperMat.color.r).toBeCloseTo(expectedBase.r, 5);
+        expect(frontEndpaperMat.envMapIntensity).toBe(1);
+
+        // Switching materials while still closed preserves cavity occlusion immediately
+        cover.applyMaterials({ binding });
+        const defaultBase = new THREE.Color('#efe9dc');
+        expect(backEndpaperMat.color.r).toBeCloseTo(defaultBase.r * 0.02, 5);
+        expect(backEndpaperMat.color.r).toBeLessThan(0.05);
+        expect(backEndpaperMat.envMapIntensity).toBeCloseTo(0.02, 5);
+
+        // Updating bookplate while closed preserves cavity occlusion as well
+        cover.setBookplate({ enabled: true, placement: 'inside-back', title: 'Ex Libris' });
+        expect(backEndpaperMat.color.r).toBeLessThan(0.05);
+        expect(backEndpaperMat.envMapIntensity).toBeCloseTo(0.02, 5);
+
+        // Opening smoothly transitions cavityAO (openFactor = 0.175 -> smoothstep(0, 0.35, 0.175) = 0.5 -> AO = 0.51)
+        cover.updateKinematics(0.175, 'front', 0.012);
+        expect(backEndpaperMat.envMapIntensity).toBeGreaterThan(0.3);
+        expect(backEndpaperMat.envMapIntensity).toBeLessThan(0.7);
+        expect(backEndpaperMat.color.r).toBeCloseTo(defaultBase.r * backEndpaperMat.envMapIntensity, 5);
+
+        // Fully past ramp (openFactor = 0.35) and flat open restore full endpaper brightness
+        cover.updateKinematics(0.35, 'front', 0.012);
+        expect(backEndpaperMat.color.r).toBeCloseTo(defaultBase.r, 5);
+        expect(backEndpaperMat.color.g).toBeCloseTo(defaultBase.g, 5);
+        expect(backEndpaperMat.color.b).toBeCloseTo(defaultBase.b, 5);
+        expect(backEndpaperMat.envMapIntensity).toBe(1);
+
+        cover.updateKinematics(1, 'none', 0.012);
+        expect(backEndpaperMat.color.r).toBeCloseTo(defaultBase.r, 5);
+        expect(backEndpaperMat.envMapIntensity).toBe(1);
+
+        // Closed on back cover: symmetrically occludes frontEndpaperMat while keeping backEndpaperMat bright
+        cover.updateKinematics(0, 'back', 0.012);
+        expect(frontEndpaperMat.color.r).toBeLessThan(0.05);
+        expect(frontEndpaperMat.color.g).toBeLessThan(0.05);
+        expect(frontEndpaperMat.color.b).toBeLessThan(0.05);
+        expect(frontEndpaperMat.envMapIntensity).toBeCloseTo(0.02, 5);
+        expect(backEndpaperMat.color.r).toBeCloseTo(defaultBase.r, 5);
+        expect(backEndpaperMat.envMapIntensity).toBe(1);
+
+        // Single-page mode immediately restores full endpaper brightness
+        cover.setSinglePageMode(true);
+        expect(frontEndpaperMat.color.r).toBeCloseTo(defaultBase.r, 5);
+        expect(frontEndpaperMat.envMapIntensity).toBe(1);
+        expect(backEndpaperMat.color.r).toBeCloseTo(defaultBase.r, 5);
+        expect(backEndpaperMat.envMapIntensity).toBe(1);
+
+        // Textured endpaper path (#ffffff base tint occluded cleanly when closed and restored when open)
+        cover.setSinglePageMode(false);
+        cover.setBookplate(undefined);
+        const texCanvas = document.createElement('canvas');
+        texCanvas.width = 4;
+        texCanvas.height = 4;
+        cover.applyMaterials({
+          binding,
+          endpapers: {
+            front: { image: texCanvas },
+            back: { image: texCanvas },
+          },
+        });
+        cover.updateKinematics(0, 'front', 0.012);
+        expect(backEndpaperMat.map).not.toBeNull();
+        expect(backEndpaperMat.color.r).toBeCloseTo(0.02, 5);
+        expect(backEndpaperMat.envMapIntensity).toBeCloseTo(0.02, 5);
+        expect(frontEndpaperMat.color.r).toBeCloseTo(1, 5);
+
+        cover.updateKinematics(1, 'none', 0.012);
+        expect(backEndpaperMat.color.r).toBeCloseTo(1, 5);
+        expect(backEndpaperMat.envMapIntensity).toBe(1);
+
+        cover.dispose();
+      }
+    }
+  });
 });
