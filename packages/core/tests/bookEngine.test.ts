@@ -140,6 +140,40 @@ describe('PaivaBook engine lifecycle', () => {
     expect(container.style.userSelect).toBe('');
   });
 
+  it('switches auto mode across singlePageBreakpoint on resize and handles reducedMotion crossfade', async () => {
+    const container = document.createElement('div');
+    let width = 1024;
+    Object.defineProperty(container, 'clientWidth', { get: () => width });
+    Object.defineProperty(container, 'clientHeight', { value: 768 });
+
+    const modeSpy = vi.fn();
+    const book = new PaivaBook(container, {
+      source: createMockSource(6),
+      interaction: {
+        mode: 'auto',
+        singlePageBreakpoint: 768,
+        reducedMotion: 'always',
+      },
+    });
+    book.on('modeChange', modeSpy);
+
+    await new Promise((r) => setTimeout(r, 25));
+    expect(book.getState().mode).toBe('double');
+    expect(book.getTheme().preset).toBe('light');
+    expect(book.getLocale().nextPage).toBe('Next page');
+    expect(book.getSource().getPageCount()).toBe(6);
+
+    width = 500;
+    book.resize();
+    expect(book.getState().mode).toBe('single');
+    expect(modeSpy).toHaveBeenCalledWith({ mode: 'single' });
+
+    await book.goToPage(2, { animate: true });
+    expect(book.getState().currentPage).toBe(2);
+
+    book.destroy();
+  });
+
   it('exposes createPlaceholderSource returning valid dimensions', () => {
     const placeholder = createPlaceholderSource({ pageCount: 10, aspectRatio: 0.7 });
     expect(placeholder.getPageCount()).toBe(10);

@@ -346,7 +346,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
         input.type = 'number';
         input.min = '1';
         input.className = 'pb-page-input';
-        input.ariaLabel = locale.jumpToPage;
+        input.setAttribute('aria-label', locale.jumpToPage);
         input.addEventListener('change', () => {
           const val = Number(input.value);
           const total = book.getState().pageCount;
@@ -474,7 +474,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
     btn.type = 'button';
     btn.className = 'pb-btn pb-custom-action';
     btn.dataset.pbActionId = action.id;
-    btn.ariaLabel = action.ariaLabel ?? action.label;
+    btn.setAttribute('aria-label', action.ariaLabel ?? action.label);
     btn.title = action.label;
     if (action.active !== undefined) {
       btn.setAttribute('aria-pressed', String(action.active));
@@ -501,7 +501,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'pb-btn';
-    btn.ariaLabel = label;
+    btn.setAttribute('aria-label', label);
     btn.title = label;
     btn.innerHTML = svgMarkup;
     btn.addEventListener('click', onClick);
@@ -684,7 +684,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
       btn.type = 'button';
       btn.className = 'pb-thumb-btn';
       btn.dataset.pageIndex = String(i);
-      btn.ariaLabel = `Page ${i + 1}`;
+      btn.setAttribute('aria-label', `Page ${i + 1}`);
 
       const canvas = document.createElement('canvas');
       canvas.className = 'pb-thumb-canvas';
@@ -840,7 +840,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
     if (cfg?.showProgressBar !== false) {
       const progress = document.createElement('progress');
       progress.className = 'pb-splash-progress';
-      progress.ariaLabel = this.book.getLocale().loading;
+      progress.setAttribute('aria-label', this.book.getLocale().loading);
       splash.appendChild(progress);
     }
 
@@ -1004,23 +1004,26 @@ export class DefaultReaderUI implements PaivaBookUIController {
     }
     if (this.modeBtn) {
       const isSingle = state.mode === 'single';
+      const label = isSingle ? locale.doublePageMode : locale.singlePageMode;
       this.modeBtn.innerHTML = isSingle ? UI_ICONS.doublePage : UI_ICONS.singlePage;
-      this.modeBtn.ariaLabel = isSingle ? locale.doublePageMode : locale.singlePageMode;
-      this.modeBtn.title = this.modeBtn.ariaLabel;
+      this.modeBtn.setAttribute('aria-label', label);
+      this.modeBtn.title = label;
       this.modeBtn.setAttribute('aria-pressed', String(isSingle));
     }
     if (this.soundBtn) {
       const muted = !state.soundEnabled;
+      const label = muted ? locale.unmuteSound : locale.muteSound;
       this.soundBtn.innerHTML = muted ? UI_ICONS.soundOff : UI_ICONS.soundOn;
-      this.soundBtn.ariaLabel = muted ? locale.unmuteSound : locale.muteSound;
-      this.soundBtn.title = this.soundBtn.ariaLabel;
+      this.soundBtn.setAttribute('aria-label', label);
+      this.soundBtn.title = label;
       this.soundBtn.setAttribute('aria-pressed', String(muted));
     }
     if (this.fullscreenBtn) {
       const isFs = typeof document !== 'undefined' && document.fullscreenElement === this.host;
+      const label = isFs ? locale.exitFullscreen : locale.enterFullscreen;
       this.fullscreenBtn.innerHTML = isFs ? UI_ICONS.exitFullscreen : UI_ICONS.fullscreen;
-      this.fullscreenBtn.ariaLabel = isFs ? locale.exitFullscreen : locale.enterFullscreen;
-      this.fullscreenBtn.title = this.fullscreenBtn.ariaLabel;
+      this.fullscreenBtn.setAttribute('aria-label', label);
+      this.fullscreenBtn.title = label;
       this.fullscreenBtn.setAttribute('aria-pressed', String(isFs));
     }
   }

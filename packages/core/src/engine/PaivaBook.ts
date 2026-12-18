@@ -1,12 +1,13 @@
 import { mergeLocale } from '../branding/localeDefaults';
 import { ContentGuard } from '../branding/ContentGuard';
-import { resolveTheme } from '../branding/themeDefaults';
+import { ThemeManager } from '../branding/ThemeManager';
 import {
   WatermarkCompositor,
   ensureWritableCanvas,
 } from '../branding/WatermarkCompositor';
 import { AudioController } from '../audio/AudioController';
-import { PointerDragController } from '../input/PointerDragController';
+import { GestureController } from '../input/GestureController';
+import { KeyboardA11y } from '../input/KeyboardA11y';
 import { BookRig } from '../renderer/BookRig';
 import { CameraRig } from '../renderer/CameraRig';
 import { RestingOverlayManager } from '../renderer/RestingOverlayManager';
@@ -40,19 +41,22 @@ export class PaivaBook implements PaivaBookInstance {
   private readonly pluginManager = new PluginManager();
   private readonly textureCache: TextureCache;
   private readonly watermarkCompositor: WatermarkCompositor;
+  private readonly themeManager: ThemeManager;
   private readonly contentGuard: ContentGuard | null = null;
   private readonly audioController: AudioController | null = null;
   private readonly restingOverlayManager: RestingOverlayManager | null = null;
   private readonly cameraRig: CameraRig;
   private readonly bookRig: BookRig;
   private readonly sceneManager: SceneManager | null = null;
-  private readonly dragController: PointerDragController | null = null;
+  private readonly gestureController: GestureController | null = null;
+  private readonly keyboardA11y: KeyboardA11y | null = null;
 
   private state: PaivaBookState;
   private requestedMode: BookViewMode;
   private resolvedTheme: ResolvedPaivaBookTheme;
   private branding: PaivaBookBranding;
   private locale: PaivaBookLocale;
+  private crossfadeTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
 
   constructor(container: HTMLElement, options: PaivaBookOptions) {
@@ -65,11 +69,18 @@ export class PaivaBook implements PaivaBookInstance {
 
     this.container = container;
     this.options = options;
-    this.resolvedTheme = resolveTheme(options.theme, this.detectPrefersDark());
     this.branding = { ...(options.branding ?? {}) };
     this.locale = mergeLocale(options.locale);
     this.textureCache = new TextureCache(options.textureCacheSize ?? 8);
     this.watermarkCompositor = new WatermarkCompositor(this.branding.watermark);
+
+    this.themeManager = new ThemeManager(container, options.theme, (resolved) => {
+      this.resolvedTheme = resolved;
+      this.sceneManager?.applyTheme(resolved);
+      this.bus.emit('themeChange', { theme: resolved });
+      if (this.options.ui) this.options.ui.update?.({});
+    });
+    this.resolvedTheme = this.themeManager.getResolvedTheme();
 
     this.requestedMode = options.interaction?.mode ?? 'auto';
     const resolvedMode = this.resolveMode(this.requestedMode);
@@ -96,8 +107,6 @@ export class PaivaBook implements PaivaBookInstance {
       volume: options.sound?.volume ?? 0.65,
       isFlipping: false,
     };
-
-    this.applyContainerThemeAttributes();
 
     const width = container.clientWidth || 800;
     const height = container.clientHeight || 600;
@@ -158,6 +167,11 @@ export class PaivaBook implements PaivaBookInstance {
             phase: 'init',
           });
         },
+        onResize: (w) => {
+          if (this.requestedMode === 'auto') {
+            this.syncAutoMode(w);
+          }
+        },
         onAfterFrame: (frameW, frameH) => {
           this.restingOverlayManager?.updateProjection(
             this.cameraRig,
@@ -175,21 +189,62 @@ export class PaivaBook implements PaivaBookInstance {
         },
       );
 
-      this.dragController = new PointerDragController({
+      this.gestureController = new GestureController({
         canvas: this.sceneManager.canvas,
         bookRig: this.bookRig,
         cameraRig: this.cameraRig,
         stateModel: this.stateModel,
         dragToFlip: options.interaction?.dragToFlip ?? true,
         tapEdgesToFlip: options.interaction?.tapEdgesToFlip ?? true,
-        onTapNext: () => {
+        pinchZoom: options.interaction?.pinchZoom ?? true,
+        doubleTapZoom: options.interaction?.doubleTapZoom ?? true,
+        onNext: () => {
           void this.next();
         },
-        onTapPrev: () => {
+        onPrev: () => {
           void this.prev();
+        },
+        onZoomChange: (zoom, panX, panY) => {
+          const prevZoom = this.state.zoom;
+          this.state = { ...this.state, zoom, panX, panY };
+          this.bus.emit('zoomChange', { zoom, previousZoom: prevZoom, panX, panY });
         },
         onPanChange: (panX, panY) => {
           this.state = { ...this.state, panX, panY };
+        },
+        onToggleZoom: (targetZoom, origin) => {
+          if (targetZoom <= 1.05) {
+            this.resetView();
+          } else {
+            this.setZoom(targetZoom, origin);
+          }
+        },
+      });
+
+      this.keyboardA11y = new KeyboardA11y({
+        container: this.container,
+        locale: this.locale,
+        direction: this.state.direction,
+        keyboardEnabled: options.interaction?.keyboard ?? true,
+        reducedMotion: options.interaction?.reducedMotion ?? 'auto',
+        onNext: () => {
+          void this.next();
+        },
+        onPrev: () => {
+          void this.prev();
+        },
+        onFirstPage: () => {
+          void this.goToPage(0, { animate: true });
+        },
+        onLastPage: () => {
+          const last = Math.max(0, this.state.pageCount - 1);
+          void this.goToPage(last, { animate: true });
+        },
+        onZoomDelta: (delta) => {
+          this.setZoom(this.state.zoom + delta);
+        },
+        onResetView: () => {
+          this.resetView();
         },
       });
     }
@@ -212,7 +267,10 @@ export class PaivaBook implements PaivaBookInstance {
     const isHardcover = (this.options.materials?.binding ?? 'hardcover') === 'hardcover';
     if (isHardcover && this.stateModel.getShowCover()) {
       const total = this.stateModel.getPageCount();
-      const isBack = total >= 2 && total % 2 === 0 && (payload.toPage === total - 1 || payload.fromPage === total - 1);
+      const isBack =
+        total >= 2 &&
+        total % 2 === 0 &&
+        (payload.toPage === total - 1 || payload.fromPage === total - 1);
       if (payload.fromPage === 0 && payload.direction === 'forward') {
         this.audioController.playHardcoverOpen();
         return;
@@ -254,6 +312,7 @@ export class PaivaBook implements PaivaBookInstance {
 
       void this.preloadSpreadWindow(initialSpread.spreadIndex);
       void this.syncRestingOverlays(initialSpread);
+      this.keyboardA11y?.announceSpread(initialSpread.visiblePages, pageCount);
 
       this.bus.emit('ready', {
         pageCount,
@@ -468,6 +527,7 @@ export class PaivaBook implements PaivaBookInstance {
     void this.syncRestingOverlays(spread);
 
     if (spread.canonicalPage !== previousPage) {
+      this.keyboardA11y?.announceSpread(spread.visiblePages, this.state.pageCount);
       const payload: PaivaBookEvents['pageChange'] = {
         page: spread.canonicalPage,
         previousPage,
@@ -480,25 +540,50 @@ export class PaivaBook implements PaivaBookInstance {
     }
   }
 
-  private detectPrefersDark(): boolean {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return false;
-    }
-    return window.matchMedia('(prefers-color-scheme: dark)').matches;
-  }
-
-  private resolveMode(mode: BookViewMode): 'single' | 'double' {
+  private resolveMode(mode: BookViewMode, widthOverride?: number): 'single' | 'double' {
     if (mode === 'single') return 'single';
     if (mode === 'double') return 'double';
     const breakpoint = this.options.interaction?.singlePageBreakpoint ?? 768;
-    const width = this.container.clientWidth;
+    const width = widthOverride ?? this.container.clientWidth;
     if (width > 0 && width < breakpoint) return 'single';
     return 'double';
   }
 
-  private applyContainerThemeAttributes(): void {
-    this.container.setAttribute('data-pb-root', '');
-    this.container.setAttribute('data-pb-theme', this.resolvedTheme.preset);
+  private syncAutoMode(widthOverride?: number): boolean {
+    const resolved = this.resolveMode('auto', widthOverride);
+    if (resolved === this.state.mode) return false;
+
+    this.stateModel.setMode(resolved);
+    const spread = this.stateModel.getSpreadInfo();
+    this.bookRig.syncStateConfiguration();
+
+    this.state = {
+      ...this.state,
+      mode: resolved,
+      currentPage: spread.canonicalPage,
+      visiblePages: spread.visiblePages,
+    };
+
+    void this.preloadSpreadWindow(spread.spreadIndex);
+    void this.syncRestingOverlays(spread);
+    this.bus.emit('modeChange', { mode: resolved });
+    return true;
+  }
+
+  private triggerReducedMotionCrossfade(): void {
+    if (!this.sceneManager) return;
+    const canvas = this.sceneManager.canvas;
+    canvas.style.transition = 'opacity 140ms ease';
+    canvas.style.opacity = '0.28';
+    if (this.crossfadeTimer !== null) {
+      clearTimeout(this.crossfadeTimer);
+    }
+    this.crossfadeTimer = setTimeout(() => {
+      this.crossfadeTimer = null;
+      if (!this.destroyed && this.sceneManager) {
+        this.sceneManager.canvas.style.opacity = '1';
+      }
+    }, 70);
   }
 
   private assertNotDestroyed(): void {
@@ -534,11 +619,18 @@ export class PaivaBook implements PaivaBookInstance {
     const targetSpread = this.stateModel.getSpreadInfo(page);
     void this.preloadSpreadWindow(targetSpread.spreadIndex);
 
-    const animate =
-      (options?.animate ?? true) && Boolean(this.sceneManager?.isWebGLAvailable());
-    this.bookRig.jumpToSpread(targetSpread.spreadIndex, animate);
+    const reducedMotion = this.keyboardA11y?.prefersReducedMotion() ?? false;
+    const wantsAnimate = options?.animate ?? true;
+    const animate3D =
+      wantsAnimate && !reducedMotion && Boolean(this.sceneManager?.isWebGLAvailable());
 
-    if (!animate) {
+    if (wantsAnimate && reducedMotion && targetSpread.canonicalPage !== this.state.currentPage) {
+      this.triggerReducedMotionCrossfade();
+    }
+
+    this.bookRig.jumpToSpread(targetSpread.spreadIndex, animate3D);
+
+    if (!animate3D) {
       const currentSpread = this.stateModel.getSpreadInfo();
       if (this.state.currentPage !== currentSpread.canonicalPage) {
         this.handleSpreadSettled(currentSpread);
@@ -635,10 +727,10 @@ export class PaivaBook implements PaivaBookInstance {
 
   setTheme(theme: PaivaBookTheme): void {
     this.assertNotDestroyed();
-    this.resolvedTheme = resolveTheme(theme, this.detectPrefersDark());
-    this.applyContainerThemeAttributes();
+    this.resolvedTheme = this.themeManager.apply(theme);
     this.sceneManager?.applyTheme(this.resolvedTheme);
     this.bus.emit('themeChange', { theme: this.resolvedTheme });
+    if (this.options.ui) this.options.ui.update?.({});
   }
 
   setBranding(branding: Partial<PaivaBookBranding>): void {
@@ -662,6 +754,7 @@ export class PaivaBook implements PaivaBookInstance {
   setLocale(messages: Partial<PaivaBookLocale>): void {
     this.assertNotDestroyed();
     this.locale = mergeLocale({ ...this.locale, ...messages });
+    this.keyboardA11y?.setLocale(this.locale);
     if (this.options.ui) this.options.ui.update?.({});
   }
 
@@ -696,13 +789,11 @@ export class PaivaBook implements PaivaBookInstance {
 
   resize(): void {
     this.assertNotDestroyed();
-    if (this.requestedMode === 'auto') {
-      const nextAuto = this.resolveMode('auto');
-      if (nextAuto !== this.state.mode) {
-        this.setMode('auto');
-      }
+    if (this.sceneManager) {
+      this.sceneManager.resize();
+    } else if (this.requestedMode === 'auto') {
+      this.syncAutoMode();
     }
-    this.sceneManager?.resize();
   }
 
   on<K extends keyof PaivaBookEvents>(
@@ -730,11 +821,18 @@ export class PaivaBook implements PaivaBookInstance {
     if (this.destroyed) return;
     this.destroyed = true;
 
+    if (this.crossfadeTimer !== null) {
+      clearTimeout(this.crossfadeTimer);
+      this.crossfadeTimer = null;
+    }
+
     this.pluginManager.clear(this);
-    this.dragController?.dispose();
+    this.keyboardA11y?.dispose();
+    this.gestureController?.dispose();
     this.restingOverlayManager?.dispose();
     this.contentGuard?.dispose();
     this.watermarkCompositor.dispose();
+    this.themeManager.dispose();
     this.audioController?.dispose();
     this.textureCache.dispose();
     this.sceneManager?.dispose();

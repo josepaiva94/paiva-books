@@ -4,6 +4,9 @@ export { EventBus } from './engine/EventBus';
 export { PluginManager } from './engine/PluginManager';
 export { TextureCache, type TextureCacheEntry, isAbortError } from './engine/TextureCache';
 export { AudioController } from './audio/AudioController';
+export { GestureController, type GestureControllerOptions } from './input/GestureController';
+export { KeyboardA11y, type KeyboardA11yOptions } from './input/KeyboardA11y';
+export { ThemeManager } from './branding/ThemeManager';
 export { WatermarkCompositor, ensureWritableCanvas } from './branding/WatermarkCompositor';
 export { ContentGuard } from './branding/ContentGuard';
 export {

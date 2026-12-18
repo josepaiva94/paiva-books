@@ -12,6 +12,7 @@ export interface SceneManagerOptions {
   maxPixelRatio?: number;
   onWebGLError?: (error: Error) => void;
   onAfterFrame?: (width: number, height: number) => void;
+  onResize?: (width: number, height: number) => void;
 }
 
 export class SceneManager {
@@ -24,6 +25,7 @@ export class SceneManager {
   private readonly cameraRig: CameraRig;
   private readonly maxPixelRatio: number;
   private readonly onAfterFrame?: (width: number, height: number) => void;
+  private readonly onResize?: (width: number, height: number) => void;
 
   private renderer: THREE.WebGLRenderer | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -61,6 +63,7 @@ export class SceneManager {
     this.cameraRig = options.cameraRig;
     this.maxPixelRatio = Math.min(2, Math.max(1, options.maxPixelRatio ?? 2));
     this.onAfterFrame = options.onAfterFrame;
+    this.onResize = options.onResize;
 
     this.scene = new THREE.Scene();
     this.lightingRig = new LightingRig(options.resolvedTheme);
@@ -164,6 +167,7 @@ export class SceneManager {
     if (this.disposed) return;
     const width = this.container.clientWidth || 800;
     const height = this.container.clientHeight || 600;
+    this.onResize?.(width, height);
     this.cameraRig.setViewport(width, height);
     this.cameraRig.update(0, this.bookRig.getFramingMetrics(), immediateCamera);
 

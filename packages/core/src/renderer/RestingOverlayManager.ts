@@ -179,7 +179,7 @@ export class RestingOverlayManager {
         } else if (link.targetPage !== undefined) {
           const btn = document.createElement('button');
           btn.type = 'button';
-          btn.ariaLabel = link.title ?? `Go to page ${link.targetPage + 1}`;
+          btn.setAttribute('aria-label', link.title ?? `Go to page ${link.targetPage + 1}`);
           btn.style.position = 'absolute';
           btn.style.left = leftPct;
           btn.style.top = topPct;
