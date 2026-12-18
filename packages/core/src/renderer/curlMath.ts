@@ -201,7 +201,7 @@ export function stepSpringDamper(
 ): { state: SpringState; settled: boolean } {
   const safeDt = clamp(dt, 0, 1 / 30);
   if (safeDt === 0) {
-    const settled = Math.abs(target - state.position) < 1e-4 && Math.abs(state.velocity) < 1e-3;
+    const settled = Math.abs(target - state.position) < 2e-3 && Math.abs(state.velocity) < 2e-2;
     return { state: { ...state }, settled };
   }
 
@@ -211,7 +211,7 @@ export function stepSpringDamper(
   const nextPosition = state.position + nextVelocity * safeDt;
 
   const settled =
-    Math.abs(target - nextPosition) < 1e-4 && Math.abs(nextVelocity) < 1e-3;
+    Math.abs(target - nextPosition) < 2e-3 && Math.abs(nextVelocity) < 2e-2;
 
   if (settled) {
     return {

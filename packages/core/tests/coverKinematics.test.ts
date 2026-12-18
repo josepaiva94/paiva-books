@@ -392,28 +392,52 @@ describe('CoverMesh & BookRig kinematics', () => {
     rig.dispose();
   });
 
-  it('displays inside front Page 1 on hardcover board mid-open and hides it when closed or settled', () => {
+  it('maintains seamless zero-gap handoff between frontInnerPage and leftTopPage during hardcover open and close', () => {
     const state = new BookStateModel({ pageCount: 8, showCover: true, mode: 'double' });
     const rig = new BookRig(state, 1 / 1.4, { binding: 'hardcover' });
     const page1Tex = new THREE.DataTexture(new Uint8Array([250, 248, 242, 255]), 1, 1);
     rig.setPageTexture(1, page1Tex);
 
     const frontInnerPage = rig.group.getObjectByName('frontInnerPage') as THREE.Mesh;
+    const leftTopPage = rig.group.getObjectByName('leftTopPage') as THREE.Mesh;
     expect(frontInnerPage.visible).toBe(false);
+    expect(leftTopPage.visible).toBe(false);
 
+    // Open front cover (0 -> 1): XOR visibility must hold on every frame with openFactor > 0.2
     rig.jumpToSpread(1, true);
-    let sawVisibleMidOpen = false;
-    for (let i = 0; i < 60; i++) {
+    let sawInnerDuringOpen = false;
+    for (let i = 0; i < 90; i++) {
       rig.update(1 / 60);
+      const openFactor = (rig as unknown as { continuousSpread: number }).continuousSpread;
       if (frontInnerPage.visible) {
-        sawVisibleMidOpen = true;
+        sawInnerDuringOpen = true;
+      }
+      if (openFactor > 0.2) {
+        expect(frontInnerPage.visible !== leftTopPage.visible).toBe(true);
       }
     }
-    expect(sawVisibleMidOpen).toBe(true);
-
-    for (let i = 0; i < 120; i++) rig.update(1 / 60);
+    expect(sawInnerDuringOpen).toBe(true);
     expect(state.getSpreadInfo().spreadIndex).toBe(1);
     expect(frontInnerPage.visible).toBe(false);
+    expect(leftTopPage.visible).toBe(true);
+
+    // Close front cover (1 -> 0): XOR visibility must hold while openFactor > 0.2
+    rig.jumpToSpread(0, true);
+    let sawInnerDuringClose = false;
+    for (let i = 0; i < 90; i++) {
+      rig.update(1 / 60);
+      const openFactor = (rig as unknown as { continuousSpread: number }).continuousSpread;
+      if (frontInnerPage.visible) {
+        sawInnerDuringClose = true;
+      }
+      if (openFactor > 0.2) {
+        expect(frontInnerPage.visible !== leftTopPage.visible).toBe(true);
+      }
+    }
+    expect(sawInnerDuringClose).toBe(true);
+    expect(state.getSpreadInfo().spreadIndex).toBe(0);
+    expect(frontInnerPage.visible).toBe(false);
+    expect(leftTopPage.visible).toBe(false);
 
     rig.dispose();
     page1Tex.dispose();

@@ -206,6 +206,8 @@ export class BookRig {
 
   clearTextures(): void {
     this.textures.clear();
+    this.coverMesh.setInnerPageTexture('front', null);
+    this.coverMesh.setInnerPageTexture('back', null);
     this.syncRestingSpreadTextures();
   }
 
@@ -656,10 +658,14 @@ export class BookRig {
       );
     this.coverMesh.setBoardVisibility(!hasSoftcoverFrontCurl, !hasSoftcoverBackCurl);
 
-    const showFrontInner =
-      isHardcover && closedSide === 'front' && openFactor > 0.2 && openFactor < 0.998;
-    const showBackInner =
-      isHardcover && closedSide === 'back' && openFactor > 0.2 && openFactor < 0.998;
+    const hasHardcoverFrontTurn =
+      isHardcover &&
+      activeTurns.some((t) => this.getCoverTurnSide(t.fromSpread, t.toSpread) === 'front');
+    const hasHardcoverBackTurn =
+      isHardcover &&
+      activeTurns.some((t) => this.getCoverTurnSide(t.fromSpread, t.toSpread) === 'back');
+    const showFrontInner = hasHardcoverFrontTurn && openFactor > 0.2;
+    const showBackInner = hasHardcoverBackTurn && openFactor > 0.2;
     this.coverMesh.setInnerPageVisibility(showFrontInner, showBackInner);
 
     this.stackMesh.setOpenFactor(openFactor);

@@ -11,6 +11,7 @@ import {
   loadTextureInput,
   type CoverFinishTextures,
 } from './ProceduralMaps';
+import { getFallbackPageTexture } from './shaders/pageCurl.glsl';
 
 const CLOSED_BOARD_CLEARANCE = 0.0015;
 
@@ -62,8 +63,6 @@ export class CoverMesh {
   private customTextures: THREE.Texture[] = [];
   private hasExplicitFrontTexture = false;
   private hasExplicitBackTexture = false;
-  private hasFrontInnerTex = false;
-  private hasBackInnerTex = false;
   private baseCoverRoughness = 0.78;
   private baseCoverMetalness = 0.04;
   private baseCoverClearcoat = 0;
@@ -103,6 +102,7 @@ export class CoverMesh {
     });
     this.frontInnerPageMat = new THREE.MeshStandardMaterial({
       color: '#fcfaf5',
+      map: getFallbackPageTexture(),
       roughness: 0.82,
       metalness: 0.02,
       polygonOffset: true,
@@ -111,6 +111,7 @@ export class CoverMesh {
     });
     this.backInnerPageMat = new THREE.MeshStandardMaterial({
       color: '#fcfaf5',
+      map: getFallbackPageTexture(),
       roughness: 0.82,
       metalness: 0.02,
       polygonOffset: true,
@@ -328,18 +329,13 @@ export class CoverMesh {
 
   setInnerPageTexture(side: 'front' | 'back', texture: THREE.Texture | null): void {
     const mat = side === 'front' ? this.frontInnerPageMat : this.backInnerPageMat;
-    if (side === 'front') {
-      this.hasFrontInnerTex = Boolean(texture);
-    } else {
-      this.hasBackInnerTex = Boolean(texture);
-    }
-    mat.map = texture;
+    mat.map = texture ?? getFallbackPageTexture();
     mat.needsUpdate = true;
   }
 
   setInnerPageVisibility(showFront: boolean, showBack: boolean): void {
-    this.frontInnerPage.visible = showFront && this.hasFrontInnerTex;
-    this.backInnerPage.visible = showBack && this.hasBackInnerTex;
+    this.frontInnerPage.visible = showFront;
+    this.backInnerPage.visible = showBack;
   }
 
   private syncGeometrySizing(): void {
@@ -361,13 +357,13 @@ export class CoverMesh {
     this.frontInnerPage.scale.set(this.pageWidth, 1, this.pageHeight);
     this.frontInnerPage.position.set(
       frontSign * (this.pageWidth / 2),
-      this.boardThickness + 0.0008,
+      this.boardThickness + 0.0012,
       0,
     );
     this.backInnerPage.scale.set(this.pageWidth, 1, this.pageHeight);
     this.backInnerPage.position.set(
       backSign * (this.pageWidth / 2),
-      this.boardThickness + 0.0008,
+      this.boardThickness + 0.0012,
       0,
     );
   }
