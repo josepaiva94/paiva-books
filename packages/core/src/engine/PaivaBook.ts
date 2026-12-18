@@ -25,7 +25,7 @@ import type {
   SoundOptions,
 } from '../types/options';
 import type { PaivaBookPlugin } from '../types/plugin';
-import type { PageRenderQuality, PageRenderResult } from '../types/source';
+import type { PageRenderQuality, PageRenderResult, PageSource } from '../types/source';
 import type { PaivaBookTheme, ResolvedPaivaBookTheme } from '../types/theme';
 import { BookStateModel, type SpreadInfo } from './BookState';
 import { EventBus } from './EventBus';
@@ -630,6 +630,7 @@ export class PaivaBook implements PaivaBookInstance {
           ? Math.min(1, Math.max(0, options.volume))
           : this.state.volume;
     this.state = { ...this.state, soundEnabled, volume };
+    if (this.options.ui) this.options.ui.update?.({});
   }
 
   setTheme(theme: PaivaBookTheme): void {
@@ -655,11 +656,13 @@ export class PaivaBook implements PaivaBookInstance {
         void this.preloadSpreadWindow(this.stateModel.getSpreadInfo().spreadIndex);
       }
     }
+    if (this.options.ui) this.options.ui.update?.({});
   }
 
   setLocale(messages: Partial<PaivaBookLocale>): void {
     this.assertNotDestroyed();
     this.locale = mergeLocale({ ...this.locale, ...messages });
+    if (this.options.ui) this.options.ui.update?.({});
   }
 
   registerPlugin(plugin: PaivaBookPlugin): void {
@@ -673,6 +676,22 @@ export class PaivaBook implements PaivaBookInstance {
 
   getState(): Readonly<PaivaBookState> {
     return { ...this.state };
+  }
+
+  getTheme(): Readonly<ResolvedPaivaBookTheme> {
+    return this.resolvedTheme;
+  }
+
+  getBranding(): Readonly<PaivaBookBranding> {
+    return { ...this.branding };
+  }
+
+  getLocale(): Readonly<PaivaBookLocale> {
+    return this.locale;
+  }
+
+  getSource(): PageSource {
+    return this.options.source;
   }
 
   resize(): void {

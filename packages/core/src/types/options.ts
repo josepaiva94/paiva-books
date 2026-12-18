@@ -9,7 +9,7 @@ import type { PaivaBookLocale } from './locale';
 import type { BookMaterialOptions } from './materials';
 import type { PaivaBookPlugin } from './plugin';
 import type { PageSource } from './source';
-import type { PaivaBookTheme } from './theme';
+import type { PaivaBookTheme, ResolvedPaivaBookTheme } from './theme';
 import type { PaivaBookUIController } from './ui';
 
 export interface SoundOptions {
@@ -112,6 +112,10 @@ export interface PaivaBookInstance {
   registerPlugin(plugin: PaivaBookPlugin): void;
   unregisterPlugin(name: string): void;
   getState(): Readonly<PaivaBookState>;
+  getTheme(): Readonly<ResolvedPaivaBookTheme>;
+  getBranding(): Readonly<PaivaBookBranding>;
+  getLocale(): Readonly<PaivaBookLocale>;
+  getSource(): PageSource;
   resize(): void;
   on<K extends keyof PaivaBookEvents>(event: K, handler: PaivaBookEventHandler<K>): () => void;
   off<K extends keyof PaivaBookEvents>(event: K, handler: PaivaBookEventHandler<K>): void;
