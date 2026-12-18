@@ -468,7 +468,7 @@ export class TurningSheetPool {
       const clampedProgress = Math.min(1, Math.max(0, turn.spring.position));
       const layerOrder =
         (visCount - 1 - visIdx) * (1 - clampedProgress) + visIdx * clampedProgress;
-      const elevationOffset = 0.0025 + layerOrder * 0.0025;
+      const elevationOffset = 0.0048 + layerOrder * 0.0025;
       turn.sheet.applyCurl(
         clampedProgress,
         turn.verticalBias,

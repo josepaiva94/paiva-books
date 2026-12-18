@@ -98,6 +98,8 @@ describe('curlMath', () => {
         ...drag,
         sideSign,
         gutterHeight: 0,
+        stackLeftY: 0.05,
+        stackRightY: 0.05,
       });
       expect(Math.hypot(n.x, n.y, n.z)).toBeCloseTo(1, 5);
       expect(n.y).toBeCloseTo(1, 4);
@@ -174,5 +176,29 @@ describe('curlMath', () => {
     expect(thick.blockThickness).toBeCloseTo(0.14, 6);
     expect(thick.leftHeight / thick.blockThickness).toBeCloseTo(0.4, 6);
     expect(thick.leftHeight + thick.rightHeight).toBeCloseTo(0.14, 6);
+  });
+
+  it('welds asymmetric resting stacks at a continuous C1 spine crease with smooth +Y normals', () => {
+    const shared: CurlParams = {
+      ...BASE_PARAMS,
+      spineRotation: 0,
+      coneAngle: Math.PI / 2,
+      gutterHeight: 0.015,
+      gravitySag: 0,
+      stackLeftY: 0.015,
+      stackRightY: 0.075,
+    };
+
+    const leftSeam = evaluatePageCurl(0, 0.5, { ...shared, sideSign: -1 });
+    const rightSeam = evaluatePageCurl(0, 0.5, { ...shared, sideSign: 1 });
+    expect(Math.abs(leftSeam.x)).toBeLessThan(1e-6);
+    expect(Math.abs(rightSeam.x)).toBeLessThan(1e-6);
+    expect(leftSeam.y).toBeCloseTo(0.075, 6);
+    expect(rightSeam.y).toBeCloseTo(0.075, 6);
+
+    const leftNormal = evaluatePageNormal(0, 0.5, { ...shared, sideSign: -1 });
+    const rightNormal = evaluatePageNormal(0, 0.5, { ...shared, sideSign: 1 });
+    expect(leftNormal.y).toBeGreaterThan(0.999);
+    expect(rightNormal.y).toBeGreaterThan(0.999);
   });
 });

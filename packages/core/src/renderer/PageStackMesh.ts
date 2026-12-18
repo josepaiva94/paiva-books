@@ -47,8 +47,8 @@ export class PageStackMesh {
     this.boardThickness = boardThickness;
 
     this.blockGeometry = new THREE.BoxGeometry(1, 1, 1);
-    this.leftTopGeometry = createSheetUnitGeometry(24, 4, true);
-    this.rightTopGeometry = createSheetUnitGeometry(24, 4, false);
+    this.leftTopGeometry = createSheetUnitGeometry(48, 8, true);
+    this.rightTopGeometry = createSheetUnitGeometry(48, 8, false);
 
     this.leftEdgeHandle = createPageEdgeMaterial(edgeOptions, 24);
     this.rightEdgeHandle = createPageEdgeMaterial(edgeOptions, 24);
@@ -58,17 +58,19 @@ export class PageStackMesh {
       metalness: 0.02,
     });
 
+    // BoxGeometry faces: +X (inner spine on left), -X (outer fore-edge on left), +Y, -Y, +Z, -Z
     const leftMaterials = [
-      this.leftEdgeHandle.material,
+      this.innerBlockMaterial,
       this.leftEdgeHandle.material,
       this.innerBlockMaterial,
       this.innerBlockMaterial,
       this.leftEdgeHandle.material,
       this.leftEdgeHandle.material,
     ];
+    // BoxGeometry faces: +X (outer fore-edge on right), -X (inner spine on right), +Y, -Y, +Z, -Z
     const rightMaterials = [
       this.rightEdgeHandle.material,
-      this.rightEdgeHandle.material,
+      this.innerBlockMaterial,
       this.innerBlockMaterial,
       this.innerBlockMaterial,
       this.rightEdgeHandle.material,
@@ -77,12 +79,12 @@ export class PageStackMesh {
 
     this.leftBlock = new THREE.Mesh(this.blockGeometry, leftMaterials);
     this.leftBlock.name = 'leftBlock';
-    this.leftBlock.castShadow = true;
+    this.leftBlock.castShadow = false;
     this.leftBlock.receiveShadow = true;
 
     this.rightBlock = new THREE.Mesh(this.blockGeometry, rightMaterials);
     this.rightBlock.name = 'rightBlock';
-    this.rightBlock.castShadow = true;
+    this.rightBlock.castShadow = false;
     this.rightBlock.receiveShadow = true;
 
     const paperRoughness = this.resolvePaperRoughness(paperOptions);
@@ -239,8 +241,8 @@ export class PageStackMesh {
     const rightY = this.getRightTopY() + 0.0012;
 
     this.leftTopUniforms.uStackLeftY.value = leftY;
-    this.leftTopUniforms.uStackRightY.value = leftY;
-    this.rightTopUniforms.uStackLeftY.value = rightY;
+    this.leftTopUniforms.uStackRightY.value = rightY;
+    this.rightTopUniforms.uStackLeftY.value = leftY;
     this.rightTopUniforms.uStackRightY.value = rightY;
   }
 

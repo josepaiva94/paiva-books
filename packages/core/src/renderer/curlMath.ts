@@ -78,10 +78,9 @@ export function evaluatePageCurl(u: number, v: number, params: CurlParams): Vec3
   const yc = r * cosT * (1 - Math.cos(alpha));
   const zc = apexZ + s * R * (cosT * cosT + sinT * sinT * Math.cos(alpha));
 
+  const sGutter = Math.sin(Math.PI * uClamped);
   const yGutter =
-    params.gutterHeight *
-    Math.sin(Math.PI * Math.pow(uClamped, 0.65)) *
-    Math.pow(Math.max(0, 1 - uClamped), 0.4);
+    params.gutterHeight * sGutter * sGutter * (1 - 0.55 * uClamped);
 
   const rho = clamp(params.spineRotation, 0, Math.PI);
   const cosR = Math.cos(rho);
@@ -99,8 +98,12 @@ export function evaluatePageCurl(u: number, v: number, params: CurlParams): Vec3
 
   const startY = params.sideSign > 0 ? params.stackRightY : params.stackLeftY;
   const endY = params.sideSign > 0 ? params.stackLeftY : params.stackRightY;
+  const spineY = Math.max(params.stackLeftY, params.stackRightY);
   const t = rho / Math.PI;
-  const yBase = lerp(startY, endY, t) + 0.5 * Math.abs(startY - endY) * Math.sin(Math.PI * t);
+  const outerY = lerp(startY, endY, t) + 0.5 * Math.abs(startY - endY) * Math.sin(Math.PI * t);
+  const uT = clamp(uClamped / 0.55, 0, 1);
+  const uBlend = uT * uT * (3 - 2 * uT);
+  const yBase = lerp(spineY, outerY, uBlend);
   const yLocal = Math.max(0, yr - sag);
 
   return {

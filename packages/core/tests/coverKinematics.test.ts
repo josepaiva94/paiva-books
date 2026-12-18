@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { BookStateModel } from '../src/engine/BookState';
 import { BookRig } from '../src/renderer/BookRig';
 import { CoverMesh } from '../src/renderer/CoverMesh';
+import { evaluatePageCurl } from '../src/renderer/curlMath';
 import { PageStackMesh } from '../src/renderer/PageStackMesh';
+import { RibbonMesh } from '../src/renderer/RibbonMesh';
+import type { PageCurlUniforms } from '../src/renderer/shaders/pageCurl.glsl';
 import type { TurningSheetPool } from '../src/renderer/TurningSheet';
 
 function worldBox(root: THREE.Object3D, object: THREE.Object3D): THREE.Box3 {
@@ -441,5 +444,75 @@ describe('CoverMesh & BookRig kinematics', () => {
 
     rig.dispose();
     page1Tex.dispose();
+  });
+
+  it('prevents open board/spine coplanarity, uses neutral inner spine faces, and layers ribbon strictly between pages and turning sheets', () => {
+    for (const spineRounded of [true, false]) {
+      const cover = new CoverMesh(pageWidth, pageHeight, {
+        binding: spineRounded ? 'hardcover' : 'softcover',
+        spine: { rounded: spineRounded },
+      });
+      cover.updateKinematics(1, 'none', blockThickness);
+      const boardThickness = cover.getBoardThickness();
+
+      const frontBox = worldBox(cover.group, cover.group.getObjectByName('frontBoard')!);
+      const backBox = worldBox(cover.group, cover.group.getObjectByName('backBoard')!);
+      const spineBox = worldBox(cover.group, cover.group.getObjectByName('spine')!);
+
+      // Non-coplanar boards across x = 0 and spine cleanly tucked inside Z and (0, boardThickness)
+      expect(frontBox.max.x).toBeLessThan(backBox.min.x);
+      expect(spineBox.min.y).toBeGreaterThan(0);
+      expect(spineBox.max.y).toBeLessThan(boardThickness);
+      expect(spineBox.max.z).toBeLessThan(frontBox.max.z);
+      expect(spineBox.min.z).toBeGreaterThan(frontBox.min.z);
+
+      cover.dispose();
+    }
+
+    const stack = new PageStackMesh(
+      pageWidth,
+      pageHeight,
+      { tint: '#fcfaf5' },
+      { style: 'gilded', color: '#d4af37' },
+      0.014,
+    );
+    stack.updateStacks(0.02, 0.08, 5, 20, true, true);
+
+    const leftBlock = stack.group.getObjectByName('leftBlock') as THREE.Mesh;
+    const rightBlock = stack.group.getObjectByName('rightBlock') as THREE.Mesh;
+    const leftMats = leftBlock.material as THREE.Material[];
+    const rightMats = rightBlock.material as THREE.Material[];
+    // +X is index 0 (leftBlock spine side); -X is index 1 (rightBlock spine side)
+    expect(leftMats[0]).not.toBe(leftMats[1]);
+    expect(rightMats[1]).not.toBe(rightMats[0]);
+    expect(leftMats[0]).toBe(rightMats[1]);
+
+    const leftTopUniforms = (stack as unknown as { leftTopUniforms: PageCurlUniforms }).leftTopUniforms;
+    const rightTopUniforms = (stack as unknown as { rightTopUniforms: PageCurlUniforms }).rightTopUniforms;
+    expect(leftTopUniforms.uStackLeftY.value).toBeCloseTo(rightTopUniforms.uStackLeftY.value, 6);
+    expect(leftTopUniforms.uStackRightY.value).toBeCloseTo(rightTopUniforms.uStackRightY.value, 6);
+
+    const topY = Math.max(stack.getLeftTopY(), stack.getRightTopY());
+    const ribbon = new RibbonMesh(pageWidth, pageHeight, { enabled: true });
+    ribbon.update(1 / 60, topY, 1);
+
+    const centerSample = evaluatePageCurl(0.05, 0.5, {
+      pageWidth,
+      pageHeight,
+      spineRotation: 0,
+      coneAngle: Math.PI / 2,
+      apexZ: -25 * pageHeight,
+      gutterHeight: leftTopUniforms.uGutterHeight.value,
+      gravitySag: 0,
+      stiffness: 0.45,
+      sideSign: 1,
+      stackLeftY: leftTopUniforms.uStackLeftY.value,
+      stackRightY: leftTopUniforms.uStackRightY.value,
+    });
+    expect(ribbon.group.position.y).toBeGreaterThan(centerSample.y);
+    expect(ribbon.group.position.y).toBeLessThan(topY + 0.0048);
+
+    stack.dispose();
+    ribbon.dispose();
   });
 });

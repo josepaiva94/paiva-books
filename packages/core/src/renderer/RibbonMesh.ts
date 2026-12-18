@@ -13,7 +13,7 @@ export class RibbonMesh {
   private pageWidth = 1;
   private pageHeight = 1.4;
   private enabled = false;
-  private ribbonWidth = 0.045;
+  private ribbonWidth = 0.034;
   private ribbonLength = 1.08;
 
   private swayAngle = 0;
@@ -33,11 +33,15 @@ export class RibbonMesh {
       sheen: 0.65,
       sheenRoughness: 0.4,
       side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     });
 
     this.geometry = this.buildGeometry();
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.castShadow = true;
+    this.mesh.receiveShadow = false;
     this.group.add(this.mesh);
 
     this.applyOptions(options);
@@ -64,8 +68,8 @@ export class RibbonMesh {
         const notch = (1 - edgeRatio) * w * 0.55 * ((t - 0.92) / 0.08);
         adjustedZ -= notch;
       }
-      // Subtle drape down at the bottom overhang past the book edge
-      const overhang = Math.max(0, vz - this.pageHeight * 0.5);
+      // Subtle drape down only past the bottom overhang past the book edge
+      const overhang = Math.max(0, vz - (this.pageHeight * 0.5 + 0.008));
       const drapeY = -overhang * 0.35;
       pos.setXYZ(i, vx, drapeY, adjustedZ);
     }
@@ -75,7 +79,7 @@ export class RibbonMesh {
 
   applyOptions(options?: RibbonBookmarkOptions): void {
     this.enabled = options?.enabled ?? false;
-    this.ribbonWidth = options?.width ?? 0.045;
+    this.ribbonWidth = options?.width ?? 0.034;
     this.ribbonLength = options?.length ?? 1.08;
 
     this.customTexture?.dispose();
@@ -126,8 +130,8 @@ export class RibbonMesh {
     this.swayVelocity += accel * safeDt;
     this.swayAngle += this.swayVelocity * safeDt;
 
-    this.group.position.set(0, topY + 0.004, 0);
-    this.group.rotation.set(0, this.swayAngle * 0.35, 0);
+    this.group.position.set(0, topY + 0.003, 0);
+    this.group.rotation.set(0, this.swayAngle * 0.18, 0);
   }
 
   dispose(): void {

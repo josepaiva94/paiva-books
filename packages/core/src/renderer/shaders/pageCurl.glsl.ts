@@ -64,7 +64,7 @@ export function createPageCurlUniforms(
     uSpineRotation: { value: 0 },
     uConeAngle: { value: Math.PI / 2 },
     uApexZ: { value: -25 * pageHeight },
-    uGutterHeight: { value: 0.018 },
+    uGutterHeight: { value: 0.015 },
     uGravitySag: { value: 0.025 },
     uStiffness: { value: 0.45 },
     uSideSign: { value: 1 },
@@ -118,7 +118,8 @@ vec3 paivaEvaluateCurl(float u, float v) {
   float yc = r * cosT * (1.0 - cos(alpha));
   float zc = apexZ + s * R * (cosT * cosT + sinT * sinT * cos(alpha));
 
-  float yGutter = uGutterHeight * sin(3.14159265 * pow(uc, 0.65)) * pow(max(0.0, 1.0 - uc), 0.4);
+  float sGutter = sin(3.14159265 * uc);
+  float yGutter = uGutterHeight * sGutter * sGutter * (1.0 - 0.55 * uc);
 
   float rho = clamp(uSpineRotation, 0.0, 3.14159265);
   float cosR = cos(rho);
@@ -130,8 +131,11 @@ vec3 paivaEvaluateCurl(float u, float v) {
   float sag = (1.0 - clamp(uStiffness, 0.0, 1.0)) * uGravitySag * uc * uc * sinR;
   float startY = uSideSign > 0.0 ? uStackRightY : uStackLeftY;
   float endY = uSideSign > 0.0 ? uStackLeftY : uStackRightY;
+  float spineY = max(uStackLeftY, uStackRightY);
   float t = rho / 3.14159265;
-  float yBase = mix(startY, endY, t) + 0.5 * abs(startY - endY) * sin(3.14159265 * t);
+  float outerY = mix(startY, endY, t) + 0.5 * abs(startY - endY) * sin(3.14159265 * t);
+  float uBlend = smoothstep(0.0, 0.55, uc);
+  float yBase = mix(spineY, outerY, uBlend);
   float yLocal = max(0.0, yr - sag);
 
   return vec3(uSideSign * xr, yBase + yLocal, zc);
@@ -224,7 +228,7 @@ export function createPageCurlMaterial(
         } else {
           float grain = (paivaPaperNoise(sampleUv * 420.0) - 0.5) * 0.055 * uGrainIntensity;
           float aoFactor = 1.0 - uGutterAO * exp(-sampleUv.x / 0.14) * (1.0 - 0.85 * sin(clamp(uSpineRotation, 0.0, 3.14159265)));
-          diffuseColor.rgb *= pageTexel.rgb * uPaperTint * aoFactor + grain;
+          diffuseColor.rgb *= pageTexel.rgb * uPaperTint * aoFactor * (1.0 + grain);
         }
         `,
       );

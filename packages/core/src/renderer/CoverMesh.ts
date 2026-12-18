@@ -351,8 +351,8 @@ export class CoverMesh {
     const frontSign = isRtl ? 1 : -1;
     const backSign = isRtl ? -1 : 1;
 
-    this.frontBoard.position.set(frontSign * (boardW / 2), this.boardThickness / 2, 0);
-    this.backBoard.position.set(backSign * (boardW / 2), this.boardThickness / 2, 0);
+    this.frontBoard.position.set(frontSign * (boardW / 2 + 0.001), this.boardThickness / 2, 0);
+    this.backBoard.position.set(backSign * (boardW / 2 + 0.001), this.boardThickness / 2, 0);
 
     this.frontInnerPage.scale.set(this.pageWidth, 1, this.pageHeight);
     this.frontInnerPage.position.set(
@@ -425,24 +425,27 @@ export class CoverMesh {
       this.backPivot.rotation.set(0, 0, 0);
     }
 
+    const spineH = boardH - 0.002 * f;
+
     if (this.spineRounded) {
       const closedSpineDepth = Math.max(this.boardThickness * 1.6, closedTotalHeight * 0.42);
-      const openSpineDepth = this.boardThickness * 1.6;
+      const openSpineDepth = this.boardThickness * 1.4;
       const scaleX = closedTotalHeight * (1 - f) + spineThickness * f;
       const scaleY = closedSpineDepth * (1 - f) + openSpineDepth * f;
-      const centerY = closedTotalHeight * 0.5 * (1 - f) + this.boardThickness * 0.85 * f;
+      const centerY = closedTotalHeight * 0.5 * (1 - f) + this.boardThickness * 0.78 * f;
       const posX = closedSign * 0.0004 * (1 - f);
-      this.spineMesh.scale.set(scaleX, scaleY, boardH);
+      this.spineMesh.scale.set(scaleX, scaleY, spineH);
       this.spineMesh.position.set(posX, centerY, 0);
       this.spineMesh.rotation.set(0, 0, closedSign * (1 - f) * (Math.PI / 2));
     } else {
       const scaleX = this.boardThickness * (1 - f) + spineThickness * f;
+      const openScaleY = this.boardThickness * 0.72;
+      const openPosY = this.boardThickness * 0.36 + 0.0006;
       const scaleY =
-        Math.max(this.boardThickness * 0.9, closedTotalHeight - 0.0004) * (1 - f) +
-        this.boardThickness * 0.9 * f;
+        Math.max(openScaleY, closedTotalHeight - 0.0004) * (1 - f) + openScaleY * f;
       const posX = closedSign * (this.boardThickness * 0.5 + 0.0002) * (1 - f);
-      const posY = closedTotalHeight * 0.5 * (1 - f) + this.boardThickness * 0.45 * f;
-      this.spineMesh.scale.set(scaleX, scaleY, boardH);
+      const posY = closedTotalHeight * 0.5 * (1 - f) + openPosY * f;
+      this.spineMesh.scale.set(scaleX, scaleY, spineH);
       this.spineMesh.position.set(posX, posY, 0);
       this.spineMesh.rotation.set(0, 0, 0);
     }
