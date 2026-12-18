@@ -248,6 +248,9 @@ export class BookStateModel {
       return Math.ceil(this.pageCount / 2);
     }
     const hasBackCover = this.pageCount >= 2 && this.pageCount % 2 === 0;
+    if (hasBackCover && this.pageCount <= 4) {
+      return 0;
+    }
     const interiorPages = Math.max(0, this.pageCount - (hasBackCover ? 2 : 1));
     return Math.ceil(interiorPages / 2);
   }
@@ -263,9 +266,17 @@ export class BookStateModel {
       const offset = this.showCover ? 1 : 0;
       progressed = clamp((continuousSpread - offset) / 2, 0, totalSheets);
     } else if (this.showCover) {
-      progressed = clamp(continuousSpread - 1, 0, totalSheets);
+      const totalSpreads = this.getTotalSpreads();
+      const hasBackCover = this.pageCount >= 2 && this.pageCount % 2 === 0;
+      const lastOpenSpread = hasBackCover
+        ? Math.max(1, totalSpreads - 2)
+        : Math.max(1, totalSpreads - 1);
+      const interiorSpan = Math.max(1, lastOpenSpread - 1);
+      progressed = clamp((continuousSpread - 1) / interiorSpan, 0, 1) * totalSheets;
     } else {
-      progressed = clamp(continuousSpread, 0, totalSheets);
+      const totalSpreads = this.getTotalSpreads();
+      const span = Math.max(1, totalSpreads - 1);
+      progressed = clamp(continuousSpread / span, 0, 1) * totalSheets;
     }
 
     if (this.direction === 'rtl') {

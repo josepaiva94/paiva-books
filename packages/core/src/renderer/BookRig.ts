@@ -586,9 +586,15 @@ export class BookRig {
 
     if (activeTurns.length > 0) {
       // While flipping forward (LTR), the oldest turn's fromSpread holds left page
-      // and the newest turn's toSpread holds the revealed right page underneath.
+      // and the newest active (non-delayed) turn's toSpread holds the revealed right page underneath.
       const oldest = activeTurns[0]!;
-      const newest = activeTurns[activeTurns.length - 1]!;
+      let newest = oldest;
+      for (let i = activeTurns.length - 1; i >= 0; i--) {
+        if (activeTurns[i]!.delayRemaining <= 0) {
+          newest = activeTurns[i]!;
+          break;
+        }
+      }
       const oldestFrom = this.stateModel.getSpreadByIndex(oldest.fromSpread);
       const newestTo = this.stateModel.getSpreadByIndex(newest.toSpread);
       const isLtr = this.stateModel.getDirection() === 'ltr';
@@ -660,10 +666,18 @@ export class BookRig {
 
     const hasHardcoverFrontTurn =
       isHardcover &&
-      activeTurns.some((t) => this.getCoverTurnSide(t.fromSpread, t.toSpread) === 'front');
+      activeTurns.some(
+        (t) =>
+          t.delayRemaining <= 0 &&
+          this.getCoverTurnSide(t.fromSpread, t.toSpread) === 'front',
+      );
     const hasHardcoverBackTurn =
       isHardcover &&
-      activeTurns.some((t) => this.getCoverTurnSide(t.fromSpread, t.toSpread) === 'back');
+      activeTurns.some(
+        (t) =>
+          t.delayRemaining <= 0 &&
+          this.getCoverTurnSide(t.fromSpread, t.toSpread) === 'back',
+      );
     const showFrontInner = hasHardcoverFrontTurn && openFactor > 0.2;
     const showBackInner = hasHardcoverBackTurn && openFactor > 0.2;
     this.coverMesh.setInnerPageVisibility(showFrontInner, showBackInner);

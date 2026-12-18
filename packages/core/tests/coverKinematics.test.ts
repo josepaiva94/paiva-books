@@ -515,4 +515,35 @@ describe('CoverMesh & BookRig kinematics', () => {
     stack.dispose();
     ribbon.dispose();
   });
+
+  it('leaves zero stray block or resting page on the right while closing the back cover', () => {
+    for (const pageCount of [6, 8]) {
+      for (const binding of ['hardcover', 'softcover'] as const) {
+        const state = new BookStateModel({ pageCount, showCover: true, mode: 'double' });
+        const rig = new BookRig(state, 1 / 1.4, { binding });
+        const rightBlock = rig.group.getObjectByName('rightBlock') as THREE.Mesh;
+        const rightTopPage = rig.group.getObjectByName('rightTopPage') as THREE.Mesh;
+
+        const lastSpread = state.getTotalSpreads() - 1;
+        const lastOpenSpread = lastSpread - 1;
+
+        rig.jumpToSpread(lastOpenSpread, false);
+        expect(rightBlock.visible).toBe(false);
+        expect(rightTopPage.visible).toBe(true);
+
+        rig.jumpToSpread(lastSpread, true);
+        for (let i = 0; i < 90; i++) {
+          rig.update(1 / 60);
+          expect(rightBlock.visible).toBe(false);
+          expect(rightTopPage.visible).toBe(false);
+        }
+
+        expect(state.getSpreadInfo().spreadIndex).toBe(lastSpread);
+        expect(rightBlock.visible).toBe(false);
+        expect(rightTopPage.visible).toBe(false);
+
+        rig.dispose();
+      }
+    }
+  });
 });

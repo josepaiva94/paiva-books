@@ -76,6 +76,35 @@ describe('BookStateModel', () => {
     noCover.setCurrentPage(4);
     expect(noCover.getSpreadInfo().visiblePages).toEqual([4]);
   });
+
+  it('empties the departing paper stack by the last open spread before closing the back cover', () => {
+    const fourPage = new BookStateModel({ pageCount: 4, showCover: true, mode: 'double' });
+    expect(fourPage.getInteriorSheetCount()).toBe(0);
+    expect(fourPage.getSheetDistribution(1)).toEqual({
+      totalSheets: 0,
+      leftSheets: 0,
+      rightSheets: 0,
+    });
+
+    for (const pageCount of [6, 8]) {
+      for (const direction of ['ltr', 'rtl'] as const) {
+        const model = new BookStateModel({ pageCount, showCover: true, mode: 'double', direction });
+        const lastSpread = model.getTotalSpreads() - 1;
+        const lastOpenSpread = lastSpread - 1;
+
+        for (const s of [lastOpenSpread, (lastOpenSpread + lastSpread) / 2, lastSpread]) {
+          const dist = model.getSheetDistribution(s);
+          if (direction === 'ltr') {
+            expect(dist.rightSheets).toBe(0);
+            expect(dist.leftSheets).toBe(dist.totalSheets);
+          } else {
+            expect(dist.leftSheets).toBe(0);
+            expect(dist.rightSheets).toBe(dist.totalSheets);
+          }
+        }
+      }
+    }
+  });
 });
 
 describe('EventBus', () => {
