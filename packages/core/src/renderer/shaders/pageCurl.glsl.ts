@@ -18,6 +18,7 @@ export interface PageCurlUniforms {
   uPaperTint: THREE.IUniform<THREE.Color>;
   uGrainIntensity: THREE.IUniform<number>;
   uGutterAO: THREE.IUniform<number>;
+  uCoverFace: THREE.IUniform<number>;
 }
 
 let fallbackWhiteTexture: THREE.DataTexture | null = null;
@@ -74,6 +75,7 @@ export function createPageCurlUniforms(
     uPaperTint: { value: new THREE.Color('#fcfaf5') },
     uGrainIntensity: { value: 0.15 },
     uGutterAO: { value: 0.35 },
+    uCoverFace: { value: 0 },
   };
 }
 
@@ -139,15 +141,16 @@ vec3 paivaEvaluateCurl(float u, float v) {
 export function createPageCurlMaterial(
   uniforms: PageCurlUniforms,
   options?: { roughness?: number },
-): THREE.MeshStandardMaterial {
-  const material = new THREE.MeshStandardMaterial({
+): THREE.MeshPhysicalMaterial {
+  const material = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     roughness: options?.roughness ?? 0.82,
     metalness: 0.02,
+    clearcoat: 0,
     side: THREE.DoubleSide,
   });
 
-  material.customProgramCacheKey = () => 'paiva-page-curl-standard-v2';
+  material.customProgramCacheKey = () => 'paiva-page-curl-physical-v3';
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -191,6 +194,7 @@ export function createPageCurlMaterial(
         uniform float uGutterAO;
         uniform float uSpineRotation;
         uniform float uSideSign;
+        uniform float uCoverFace;
         varying vec2 vCurlUv;
 
         float paivaPaperNoise(vec2 p) {
@@ -214,9 +218,14 @@ export function createPageCurlMaterial(
             ? texture2D(uMapFront, vec2(1.0 - sampleUv.x, sampleUv.y))
             : texture2D(uMapBack, sampleUv);
         }
-        float grain = (paivaPaperNoise(sampleUv * 420.0) - 0.5) * 0.055 * uGrainIntensity;
-        float aoFactor = 1.0 - uGutterAO * exp(-sampleUv.x / 0.14) * (1.0 - 0.85 * sin(clamp(uSpineRotation, 0.0, 3.14159265)));
-        diffuseColor.rgb *= pageTexel.rgb * uPaperTint * aoFactor + grain;
+        bool isCoverSide = (uCoverFace > 0.5 && isRecto) || (uCoverFace < -0.5 && !isRecto);
+        if (isCoverSide) {
+          diffuseColor.rgb *= pageTexel.rgb;
+        } else {
+          float grain = (paivaPaperNoise(sampleUv * 420.0) - 0.5) * 0.055 * uGrainIntensity;
+          float aoFactor = 1.0 - uGutterAO * exp(-sampleUv.x / 0.14) * (1.0 - 0.85 * sin(clamp(uSpineRotation, 0.0, 3.14159265)));
+          diffuseColor.rgb *= pageTexel.rgb * uPaperTint * aoFactor + grain;
+        }
         `,
       );
   };

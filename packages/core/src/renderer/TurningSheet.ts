@@ -16,6 +16,13 @@ import {
   type PageCurlUniforms,
 } from './shaders/pageCurl.glsl';
 
+export interface CoverTurnSurface {
+  coverFace: -1 | 0 | 1;
+  roughness: number;
+  clearcoat: number;
+  metalness: number;
+}
+
 export interface ActiveTurnPayload {
   id: number;
   sheet: TurningSheet;
@@ -32,6 +39,7 @@ export interface ActiveTurnPayload {
   settleVelocity: number;
   delayRemaining: number;
   renderMesh: boolean;
+  coverSurface?: CoverTurnSurface;
   frontPage: number | null;
   backPage: number | null;
   onProgress?: (progress: number, curlAngle: number, velocity: number) => void;
@@ -43,8 +51,9 @@ export class TurningSheet {
   readonly uniforms: PageCurlUniforms;
   private readonly rightGeometry: THREE.PlaneGeometry;
   private readonly leftGeometry: THREE.PlaneGeometry;
-  private readonly material: THREE.MeshStandardMaterial;
+  private readonly material: THREE.MeshPhysicalMaterial;
   private readonly depthMaterial: THREE.MeshDepthMaterial;
+  private basePaperRoughness = 0.82;
 
   constructor(
     rightGeometry: THREE.PlaneGeometry,
@@ -94,9 +103,9 @@ export class TurningSheet {
     this.uniforms.uGrainIntensity.value = paperOptions?.grainIntensity ?? 0.15;
     this.uniforms.uGutterAO.value = paperOptions?.gutterAOIntensity ?? 0.35;
     if (paperOptions?.roughness !== undefined) {
-      this.material.roughness = paperOptions.roughness;
+      this.basePaperRoughness = paperOptions.roughness;
     } else if (paperOptions?.finish !== undefined) {
-      this.material.roughness =
+      this.basePaperRoughness =
         paperOptions.finish === 'glossy'
           ? 0.28
           : paperOptions.finish === 'satin'
@@ -105,7 +114,10 @@ export class TurningSheet {
               ? 0.92
               : 0.82;
     } else {
-      this.material.roughness = 0.82;
+      this.basePaperRoughness = 0.82;
+    }
+    if (this.uniforms.uCoverFace.value === 0) {
+      this.material.roughness = this.basePaperRoughness;
     }
   }
 
@@ -119,8 +131,20 @@ export class TurningSheet {
     stackRightY: number,
     elevationOffset: number,
     settlePulse: number,
+    coverSurface?: CoverTurnSurface,
   ): number {
     this.setGeometryForSide(sideSign);
+    if (coverSurface && coverSurface.coverFace !== 0) {
+      this.uniforms.uCoverFace.value = coverSurface.coverFace;
+      this.material.roughness = coverSurface.roughness;
+      this.material.clearcoat = coverSurface.clearcoat;
+      this.material.metalness = coverSurface.metalness;
+    } else {
+      this.uniforms.uCoverFace.value = 0;
+      this.material.roughness = this.basePaperRoughness;
+      this.material.clearcoat = 0;
+      this.material.metalness = 0.02;
+    }
     const pageWidth = this.uniforms.uPageWidth.value;
     const pageHeight = this.uniforms.uPageHeight.value;
     const curl = computeCurlFromDrag(
@@ -247,6 +271,7 @@ export class TurningSheetPool {
     targetProgress?: 0 | 1;
     delaySeconds?: number;
     renderMesh?: boolean;
+    coverSurface?: CoverTurnSurface;
     frontPage: number | null;
     backPage: number | null;
     frontTex: THREE.Texture | null;
@@ -288,6 +313,7 @@ export class TurningSheetPool {
       settleVelocity: 0,
       delayRemaining: params.delaySeconds ?? 0,
       renderMesh,
+      coverSurface: params.coverSurface,
       frontPage: params.frontPage,
       backPage: params.backPage,
       onProgress: params.onProgress,
@@ -453,6 +479,7 @@ export class TurningSheetPool {
         stackRightY,
         elevationOffset,
         turn.settlePulse,
+        turn.coverSurface,
       );
     }
   }

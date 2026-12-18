@@ -4,6 +4,7 @@ import { BookStateModel } from '../src/engine/BookState';
 import { BookRig } from '../src/renderer/BookRig';
 import { CoverMesh } from '../src/renderer/CoverMesh';
 import { PageStackMesh } from '../src/renderer/PageStackMesh';
+import type { TurningSheetPool } from '../src/renderer/TurningSheet';
 
 function worldBox(root: THREE.Object3D, object: THREE.Object3D): THREE.Box3 {
   root.updateMatrixWorld(true);
@@ -306,5 +307,115 @@ describe('CoverMesh & BookRig kinematics', () => {
     expect(state.getSpreadInfo().spreadIndex).toBe(3);
 
     rig.dispose();
+  });
+
+  it('clears foil metalness for dynamic cover art while preserving explicit cover textures', () => {
+    const foilMask = document.createElement('canvas');
+    const explicitTex = document.createElement('canvas');
+    const dynTex = new THREE.DataTexture(new Uint8Array([240, 235, 225, 255]), 1, 1);
+
+    const dynamicCover = new CoverMesh(pageWidth, pageHeight, {
+      binding: 'hardcover',
+      cover: { finish: 'leather', color: '#2c1810', foilMaskMap: foilMask },
+    });
+    const dynamicFront = dynamicCover.group.getObjectByName('frontBoard') as THREE.Mesh;
+    const dynamicMat = (dynamicFront.material as THREE.Material[])[3] as THREE.MeshPhysicalMaterial;
+    expect(dynamicMat.metalnessMap).not.toBeNull();
+    expect(dynamicMat.metalness).toBeGreaterThanOrEqual(0.8);
+
+    dynamicCover.setCoverArtworkTexture('front', dynTex);
+    expect(dynamicMat.map).toBe(dynTex);
+    expect(dynamicMat.metalnessMap).toBeNull();
+    expect(dynamicMat.metalness).toBeLessThan(0.1);
+
+    const explicitCover = new CoverMesh(pageWidth, pageHeight, {
+      binding: 'hardcover',
+      cover: { finish: 'leather', frontTexture: explicitTex, foilMaskMap: foilMask },
+    });
+    const explicitFront = explicitCover.group.getObjectByName('frontBoard') as THREE.Mesh;
+    const explicitMat = (explicitFront.material as THREE.Material[])[3] as THREE.MeshPhysicalMaterial;
+    explicitCover.setCoverArtworkTexture('front', dynTex);
+    expect(explicitMat.map).not.toBe(dynTex);
+    expect(explicitMat.metalnessMap).not.toBeNull();
+    expect(explicitMat.metalness).toBeGreaterThanOrEqual(0.8);
+
+    dynamicCover.dispose();
+    explicitCover.dispose();
+    dynTex.dispose();
+  });
+
+  it('syncs softcover cover-side shader PBR properties immediately without deadband overlap', () => {
+    const state = new BookStateModel({ pageCount: 8, showCover: true, mode: 'double' });
+    const rig = new BookRig(state, 1 / 1.4, {
+      binding: 'softcover',
+      cover: { finish: 'glossy', color: '#9f1239' },
+      paper: { finish: 'matte', tint: '#fcfaf5' },
+    });
+
+    const frontBoard = rig.group.getObjectByName('frontBoard') as THREE.Mesh;
+    const sheetPool = (rig as unknown as { sheetPool: TurningSheetPool }).sheetPool;
+
+    // Frame 0 of cover open (0 -> 1): frontBoard hides immediately and TurningSheet adopts glossy cover PBR
+    rig.jumpToSpread(1, true);
+    expect(frontBoard.visible).toBe(false);
+    const openTurn = sheetPool.getActiveTurns()[0]!;
+    const openMat = openTurn.sheet.mesh.material as THREE.MeshPhysicalMaterial;
+    expect(openTurn.sheet.mesh.visible).toBe(true);
+    expect(openTurn.sheet.uniforms.uCoverFace.value).toBe(1);
+    expect(openMat.roughness).toBeCloseTo(0.16, 4);
+    expect(openMat.clearcoat).toBeCloseTo(0.85, 4);
+
+    for (let i = 0; i < 150; i++) rig.update(1 / 60);
+    expect(state.getSpreadInfo().spreadIndex).toBe(1);
+    expect(frontBoard.visible).toBe(true);
+
+    // Closing turn (1 -> 0): cover is on back side (uCoverFace = -1)
+    rig.jumpToSpread(0, true);
+    expect(frontBoard.visible).toBe(false);
+    const closeTurn = sheetPool.getActiveTurns()[0]!;
+    expect(closeTurn.sheet.uniforms.uCoverFace.value).toBe(-1);
+    expect((closeTurn.sheet.mesh.material as THREE.MeshPhysicalMaterial).clearcoat).toBeCloseTo(0.85, 4);
+
+    for (let i = 0; i < 150; i++) rig.update(1 / 60);
+    expect(state.getSpreadInfo().spreadIndex).toBe(0);
+    expect(frontBoard.visible).toBe(true);
+
+    // Interior turn restores paper finish (uCoverFace = 0, clearcoat = 0)
+    rig.jumpToSpread(1, false);
+    rig.jumpToSpread(2, true);
+    const innerTurn = sheetPool.getActiveTurns()[0]!;
+    const innerMat = innerTurn.sheet.mesh.material as THREE.MeshPhysicalMaterial;
+    expect(innerTurn.sheet.uniforms.uCoverFace.value).toBe(0);
+    expect(innerMat.clearcoat).toBe(0);
+    expect(innerMat.roughness).toBeCloseTo(0.82, 4);
+
+    rig.dispose();
+  });
+
+  it('displays inside front Page 1 on hardcover board mid-open and hides it when closed or settled', () => {
+    const state = new BookStateModel({ pageCount: 8, showCover: true, mode: 'double' });
+    const rig = new BookRig(state, 1 / 1.4, { binding: 'hardcover' });
+    const page1Tex = new THREE.DataTexture(new Uint8Array([250, 248, 242, 255]), 1, 1);
+    rig.setPageTexture(1, page1Tex);
+
+    const frontInnerPage = rig.group.getObjectByName('frontInnerPage') as THREE.Mesh;
+    expect(frontInnerPage.visible).toBe(false);
+
+    rig.jumpToSpread(1, true);
+    let sawVisibleMidOpen = false;
+    for (let i = 0; i < 60; i++) {
+      rig.update(1 / 60);
+      if (frontInnerPage.visible) {
+        sawVisibleMidOpen = true;
+      }
+    }
+    expect(sawVisibleMidOpen).toBe(true);
+
+    for (let i = 0; i < 120; i++) rig.update(1 / 60);
+    expect(state.getSpreadInfo().spreadIndex).toBe(1);
+    expect(frontInnerPage.visible).toBe(false);
+
+    rig.dispose();
+    page1Tex.dispose();
   });
 });

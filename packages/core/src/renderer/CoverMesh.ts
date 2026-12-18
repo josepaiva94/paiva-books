@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import type { ReadingDirection } from '../types/events';
-import type { BookMaterialOptions, EndpaperConfig } from '../types/materials';
+import type {
+  BookMaterialOptions,
+  EndpaperConfig,
+  PaperMaterialOptions,
+} from '../types/materials';
 import {
   createCoverFinishTextures,
   createEndpaperTexture,
@@ -37,8 +41,11 @@ export class CoverMesh {
   private readonly spineMesh: THREE.Mesh;
   private readonly frontBoard: THREE.Mesh;
   private readonly backBoard: THREE.Mesh;
+  private readonly frontInnerPage: THREE.Mesh;
+  private readonly backInnerPage: THREE.Mesh;
 
   private readonly boardGeometry = createCoverBoardGeometry();
+  private readonly innerPageGeometry: THREE.PlaneGeometry;
   private readonly spineGeometry: THREE.CylinderGeometry;
   private readonly flatSpineGeometry = new THREE.BoxGeometry(1, 1, 1);
 
@@ -48,11 +55,18 @@ export class CoverMesh {
   private readonly spineMat: THREE.MeshPhysicalMaterial;
   private readonly frontEndpaperMat: THREE.MeshStandardMaterial;
   private readonly backEndpaperMat: THREE.MeshStandardMaterial;
+  private readonly frontInnerPageMat: THREE.MeshStandardMaterial;
+  private readonly backInnerPageMat: THREE.MeshStandardMaterial;
 
   private finishTextures: CoverFinishTextures | null = null;
   private customTextures: THREE.Texture[] = [];
   private hasExplicitFrontTexture = false;
   private hasExplicitBackTexture = false;
+  private hasFrontInnerTex = false;
+  private hasBackInnerTex = false;
+  private baseCoverRoughness = 0.78;
+  private baseCoverMetalness = 0.04;
+  private baseCoverClearcoat = 0;
 
   private pageWidth: number;
   private pageHeight: number;
@@ -65,6 +79,9 @@ export class CoverMesh {
   constructor(pageWidth: number, pageHeight: number, materials?: BookMaterialOptions) {
     this.pageWidth = pageWidth;
     this.pageHeight = pageHeight;
+
+    this.innerPageGeometry = new THREE.PlaneGeometry(1, 1);
+    this.innerPageGeometry.rotateX(-Math.PI / 2);
 
     this.spineGeometry = new THREE.CylinderGeometry(0.5, 0.5, 1, 20, 1, false, -Math.PI / 2, Math.PI);
     this.spineGeometry.rotateX(Math.PI / 2);
@@ -84,6 +101,22 @@ export class CoverMesh {
       roughness: 0.88,
       metalness: 0.02,
     });
+    this.frontInnerPageMat = new THREE.MeshStandardMaterial({
+      color: '#fcfaf5',
+      roughness: 0.82,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    this.backInnerPageMat = new THREE.MeshStandardMaterial({
+      color: '#fcfaf5',
+      roughness: 0.82,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
 
     // BoxGeometry faces: +X, -X, +Y (inner endpaper when open), -Y (outer cover when open), +Z, -Z
     this.frontBoard = new THREE.Mesh(this.boardGeometry, [
@@ -96,7 +129,7 @@ export class CoverMesh {
     ]);
     this.frontBoard.name = 'frontBoard';
     this.frontBoard.castShadow = true;
-    this.frontBoard.receiveShadow = true;
+    this.frontBoard.receiveShadow = false;
 
     this.backBoard = new THREE.Mesh(this.boardGeometry, [
       this.outerCoverMat,
@@ -108,15 +141,27 @@ export class CoverMesh {
     ]);
     this.backBoard.name = 'backBoard';
     this.backBoard.castShadow = true;
-    this.backBoard.receiveShadow = true;
+    this.backBoard.receiveShadow = false;
+
+    this.frontInnerPage = new THREE.Mesh(this.innerPageGeometry, this.frontInnerPageMat);
+    this.frontInnerPage.name = 'frontInnerPage';
+    this.frontInnerPage.castShadow = false;
+    this.frontInnerPage.receiveShadow = false;
+    this.frontInnerPage.visible = false;
+
+    this.backInnerPage = new THREE.Mesh(this.innerPageGeometry, this.backInnerPageMat);
+    this.backInnerPage.name = 'backInnerPage';
+    this.backInnerPage.castShadow = false;
+    this.backInnerPage.receiveShadow = false;
+    this.backInnerPage.visible = false;
 
     this.spineMesh = new THREE.Mesh(this.spineGeometry, this.spineMat);
     this.spineMesh.name = 'spine';
     this.spineMesh.castShadow = true;
     this.spineMesh.receiveShadow = true;
 
-    this.frontPivot.add(this.frontBoard);
-    this.backPivot.add(this.backBoard);
+    this.frontPivot.add(this.frontBoard, this.frontInnerPage);
+    this.backPivot.add(this.backBoard, this.backInnerPage);
     this.group.add(this.frontPivot, this.backPivot, this.spineMesh);
 
     this.applyMaterials(materials);
@@ -150,6 +195,11 @@ export class CoverMesh {
     const baseColor = coverOpts?.color ?? '#1e293b';
     const roughness = coverOpts?.roughness ?? this.finishTextures.roughness;
     const metalness = coverOpts?.metalness ?? this.finishTextures.metalness;
+    const clearcoat = this.finishTextures.clearcoat ?? 0;
+
+    this.baseCoverRoughness = roughness;
+    this.baseCoverMetalness = metalness;
+    this.baseCoverClearcoat = clearcoat;
 
     const customNormal = coverOpts?.normalMap
       ? loadTextureInput(coverOpts.normalMap, false)
@@ -206,6 +256,7 @@ export class CoverMesh {
 
     this.applyEndpaper(this.frontEndpaperMat, materials?.endpapers?.front);
     this.applyEndpaper(this.backEndpaperMat, materials?.endpapers?.back);
+    this.applyPaperOptions(materials?.paper);
 
     this.syncGeometrySizing();
   }
@@ -248,6 +299,49 @@ export class CoverMesh {
     this.backBoard.visible = showBack;
   }
 
+  getOuterCoverSurface(): { roughness: number; clearcoat: number; metalness: number } {
+    return {
+      roughness: this.baseCoverRoughness,
+      clearcoat: this.baseCoverClearcoat,
+      metalness: this.baseCoverMetalness,
+    };
+  }
+
+  applyPaperOptions(paper?: PaperMaterialOptions): void {
+    const tint = paper?.tint ?? '#fcfaf5';
+    const roughness =
+      paper?.roughness !== undefined
+        ? paper.roughness
+        : paper?.finish === 'glossy'
+          ? 0.28
+          : paper?.finish === 'satin'
+            ? 0.52
+            : paper?.finish === 'uncoated'
+              ? 0.92
+              : 0.82;
+    for (const mat of [this.frontInnerPageMat, this.backInnerPageMat]) {
+      mat.color.set(tint);
+      mat.roughness = roughness;
+      mat.needsUpdate = true;
+    }
+  }
+
+  setInnerPageTexture(side: 'front' | 'back', texture: THREE.Texture | null): void {
+    const mat = side === 'front' ? this.frontInnerPageMat : this.backInnerPageMat;
+    if (side === 'front') {
+      this.hasFrontInnerTex = Boolean(texture);
+    } else {
+      this.hasBackInnerTex = Boolean(texture);
+    }
+    mat.map = texture;
+    mat.needsUpdate = true;
+  }
+
+  setInnerPageVisibility(showFront: boolean, showBack: boolean): void {
+    this.frontInnerPage.visible = showFront && this.hasFrontInnerTex;
+    this.backInnerPage.visible = showBack && this.hasBackInnerTex;
+  }
+
   private syncGeometrySizing(): void {
     const boardW = this.pageWidth + this.boardOverhang;
     const boardH = this.pageHeight + this.boardOverhang * 2;
@@ -263,6 +357,19 @@ export class CoverMesh {
 
     this.frontBoard.position.set(frontSign * (boardW / 2), this.boardThickness / 2, 0);
     this.backBoard.position.set(backSign * (boardW / 2), this.boardThickness / 2, 0);
+
+    this.frontInnerPage.scale.set(this.pageWidth, 1, this.pageHeight);
+    this.frontInnerPage.position.set(
+      frontSign * (this.pageWidth / 2),
+      this.boardThickness + 0.0008,
+      0,
+    );
+    this.backInnerPage.scale.set(this.pageWidth, 1, this.pageHeight);
+    this.backInnerPage.position.set(
+      backSign * (this.pageWidth / 2),
+      this.boardThickness + 0.0008,
+      0,
+    );
   }
 
   /**
@@ -353,6 +460,8 @@ export class CoverMesh {
     if (texture) {
       mat.map = texture;
       mat.color.set('#ffffff');
+      mat.metalnessMap = null;
+      mat.metalness = this.baseCoverMetalness;
     }
     mat.needsUpdate = true;
   }
@@ -368,6 +477,7 @@ export class CoverMesh {
     this.disposeCustomTextures();
     this.finishTextures?.dispose();
     this.boardGeometry.dispose();
+    this.innerPageGeometry.dispose();
     this.spineGeometry.dispose();
     this.flatSpineGeometry.dispose();
     this.outerCoverMat.dispose();
@@ -376,5 +486,7 @@ export class CoverMesh {
     this.spineMat.dispose();
     this.frontEndpaperMat.dispose();
     this.backEndpaperMat.dispose();
+    this.frontInnerPageMat.dispose();
+    this.backInnerPageMat.dispose();
   }
 }

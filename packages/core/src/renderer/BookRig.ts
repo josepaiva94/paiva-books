@@ -142,11 +142,21 @@ export class BookRig {
       if (frontTex) {
         this.coverMesh.setCoverArtworkTexture('front', frontTex);
       }
+      const frontInnerTex = this.textures.get(1) ?? null;
+      if (frontInnerTex) {
+        this.coverMesh.setInnerPageTexture('front', frontInnerTex);
+      }
       const totalPages = this.stateModel.getPageCount();
       if (totalPages >= 2 && totalPages % 2 === 0) {
         const backTex = this.textures.get(totalPages - 1) ?? null;
         if (backTex) {
           this.coverMesh.setCoverArtworkTexture('back', backTex);
+        }
+        if (totalPages >= 4) {
+          const backInnerTex = this.textures.get(totalPages - 2) ?? null;
+          if (backInnerTex) {
+            this.coverMesh.setInnerPageTexture('back', backInnerTex);
+          }
         }
       }
     }
@@ -180,8 +190,13 @@ export class BookRig {
     if (this.stateModel.getShowCover()) {
       if (pageIndex === 0) {
         this.coverMesh.setCoverArtworkTexture('front', texture);
-      } else if (totalPages >= 2 && totalPages % 2 === 0 && pageIndex === totalPages - 1) {
+      } else if (pageIndex === 1) {
+        this.coverMesh.setInnerPageTexture('front', texture);
+      }
+      if (totalPages >= 2 && totalPages % 2 === 0 && pageIndex === totalPages - 1) {
         this.coverMesh.setCoverArtworkTexture('back', texture);
+      } else if (totalPages >= 4 && totalPages % 2 === 0 && pageIndex === totalPages - 2) {
+        this.coverMesh.setInnerPageTexture('back', texture);
       }
     }
 
@@ -400,6 +415,22 @@ export class BookRig {
     const sideSign = this.getTurningSideSign(params.direction);
     const coverTurnSide = this.getCoverTurnSide(params.fromSpread, params.toSpread);
     const isHardcover = (this.materialsOptions.binding ?? 'hardcover') === 'hardcover';
+    const totalSpreads = this.stateModel.getTotalSpreads();
+    const coverSurface =
+      coverTurnSide !== null && !isHardcover
+        ? {
+            coverFace: (
+              coverTurnSide === 'front'
+                ? params.fromSpread === 0
+                  ? 1
+                  : -1
+                : params.fromSpread === totalSpreads - 1
+                  ? 1
+                  : -1
+            ) as -1 | 1,
+            ...this.coverMesh.getOuterCoverSurface(),
+          }
+        : undefined;
 
     this.pendingFlipCount += 1;
     this.ribbonMesh.triggerImpulse(sideSign);
@@ -424,6 +455,7 @@ export class BookRig {
       targetProgress: params.targetProgress,
       delaySeconds: params.delaySeconds,
       renderMesh: !(coverTurnSide !== null && isHardcover),
+      coverSurface,
       frontPage,
       backPage,
       frontTex: this.getTexture(frontPage),
@@ -608,19 +640,27 @@ export class BookRig {
     const activeTurns = this.sheetPool.getActiveTurns();
     const hasSoftcoverFrontCurl =
       !isHardcover &&
-      openFactor > 0.002 &&
-      openFactor < 0.998 &&
       activeTurns.some(
-        (t) => t.renderMesh && this.getCoverTurnSide(t.fromSpread, t.toSpread) === 'front',
+        (t) =>
+          t.renderMesh &&
+          t.delayRemaining <= 0 &&
+          this.getCoverTurnSide(t.fromSpread, t.toSpread) === 'front',
       );
     const hasSoftcoverBackCurl =
       !isHardcover &&
-      openFactor > 0.002 &&
-      openFactor < 0.998 &&
       activeTurns.some(
-        (t) => t.renderMesh && this.getCoverTurnSide(t.fromSpread, t.toSpread) === 'back',
+        (t) =>
+          t.renderMesh &&
+          t.delayRemaining <= 0 &&
+          this.getCoverTurnSide(t.fromSpread, t.toSpread) === 'back',
       );
     this.coverMesh.setBoardVisibility(!hasSoftcoverFrontCurl, !hasSoftcoverBackCurl);
+
+    const showFrontInner =
+      isHardcover && closedSide === 'front' && openFactor > 0.2 && openFactor < 0.998;
+    const showBackInner =
+      isHardcover && closedSide === 'back' && openFactor > 0.2 && openFactor < 0.998;
+    this.coverMesh.setInnerPageVisibility(showFrontInner, showBackInner);
 
     this.stackMesh.setOpenFactor(openFactor);
     this.coverMesh.updateKinematics(openFactor, closedSide, heights.blockThickness);
