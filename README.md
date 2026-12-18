@@ -112,9 +112,9 @@ const source = createImageSource({
 ## Implementation Status
 
 - **Phase 1 — Monorepo, Types & Build Pipeline:** Complete
-- **Phase 2 — 3D Engine, Curl Physics & Physical Materials:** Complete (`BookRig`, GLSL curl + shadow shaders, `CoverMesh`, `PageStackMesh`, `RibbonMesh`, `CameraRig`, `LightingRig`, `SceneManager`, `PointerDragController`)
+- **Phase 2 — 3D Engine, Curl Physics & Physical Materials:** Complete (`BookRig`, GLSL curl + shadow shaders, `CoverMesh`, `PageStackMesh`, `RibbonMesh`, `CameraRig`, `LightingRig`, `SceneManager`)
 - **Phase 3 — Content Adapters, Watermarking, Plugins & Sound:** Complete (`ImagePageSource`, `PdfPageSource`, `HtmlPageSource`, `RestingOverlayManager`, `TextureCache`, `WatermarkCompositor`, `ContentGuard`, `PluginManager`, `AudioController`)
-- **Phase 4 — Default Reader UI Chrome, Mobile Pinch/Pan & Accessibility:** Scheduled next
+- **Phase 4 — Default Reader UI Chrome, Mobile Pinch/Pan & Accessibility:** Complete (`DefaultReaderUI`, `theme.css`, `ThemeManager`, `GestureController`, `KeyboardA11y`, reduced-motion crossfade, responsive `auto` breakpoint)
 - **Phase 5 — Full React/Vue Slot Portals, `<paiva-book>` Runtime & Example Apps:** Scheduled next
 
 ---

@@ -153,3 +153,56 @@ book.registerPlugin({
   },
 });
 ```
+
+---
+
+## 5. Modular, Slotted & Headless UI (`@paiva-books/core/ui`)
+
+Use `ui: false` (or omit `ui`) for Headless Mode, or import `createDefaultUI` from `@paiva-books/core/ui` for the optional zero-specificity white-label reader chrome:
+
+```ts
+import { PaivaBook } from '@paiva-books/core';
+import { createDefaultUI } from '@paiva-books/core/ui';
+import '@paiva-books/core/theme.css';
+
+const book = new PaivaBook(container, {
+  source,
+  ui: createDefaultUI({
+    toolbar: {
+      position: 'bottom',
+      variant: 'floating',
+      autoHideMs: 3500,
+      items: [
+        'brand',
+        'toc',
+        'thumbnails',
+        'prev',
+        'page-counter',
+        'next',
+        'progress',
+        'spacer',
+        {
+          id: 'bookmark',
+          icon: '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M6 3h12v18l-6-4-6 4z" fill="currentColor"/></svg>',
+          label: 'Bookmark spread',
+          onClick: (instance) => console.log('Bookmarked page', instance.getState().currentPage + 1),
+        },
+        'zoom-out',
+        'zoom-reset',
+        'zoom-in',
+        'spread-mode',
+        'sound',
+        'fullscreen',
+      ],
+    },
+    slots: {
+      // Override any region (`toolbar`, `loading`, `toc`, `thumbnails`, `emptyState`, `errorState`, `bookplate`)
+      bookplate: (host, { branding }) => {
+        host.textContent = `Ex Libris — ${branding.title ?? 'Edition'}`;
+      },
+    },
+  }),
+});
+```
+
+All UI sections expose CSS Shadow DOM parts (`part="ui"`, `part="toolbar"`, `part="progress"`, `part="toc"`, `part="thumbnails"`, `part="splash"`, `part="bookplate"`, `part="brand"`, `part="error"`, `part="empty"`).

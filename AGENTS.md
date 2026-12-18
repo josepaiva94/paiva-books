@@ -41,7 +41,7 @@ You are working in the **PaivaBooks** monorepo: a framework-agnostic 3D ebook fl
 
 3. **0-Based Indexing & RTL Symmetry:**
    - All internal page indices (`currentPage`, `visiblePages`, `renderPage(index)`, `getPageAspectRatio(index)`, `OutlineItem.pageIndex`) are **0-based** (`0 .. pageCount - 1`). Convert to 1-based only in UI display/ARIA announcement formatters.
-   - Maintain symmetric `ltr` / `rtl` support in `BookStateModel`, `CoverMesh`, `BookRig`, and `PointerDragController` without branching shaders.
+   - Maintain symmetric `ltr` / `rtl` support in `BookStateModel`, `CoverMesh`, `BookRig`, `GestureController`, and `KeyboardA11y` without branching shaders.
 
 4. **SSR Safety & Zero-Specificity CSS:**
    - Guard all browser globals (`window`, `document`, `HTMLElement`, `customElements`, `ResizeObserver`, `AudioContext`) in module top-level code (`element.ts`, `@paiva-books/react`, `@paiva-books/vue`).

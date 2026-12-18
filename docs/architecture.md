@@ -19,7 +19,9 @@ BookRig (CoverMesh + PageStackMesh + TurningSheetPool + RibbonMesh)
    │
    ├──▶ SceneManager (WebGL2, DPR clamp <= 2, PCFSoftShadowMap, ACESFilmic)
    ├──▶ RestingOverlayManager (CSS matrix3d projection when spread is resting)
-   ├──▶ PointerDragController (touch-action: none, raycast plane, flick velocity)
+   ├──▶ GestureController (touch-action: none, drag, swipe, pinch-zoom, double-tap)
+   ├──▶ KeyboardA11y (ARIA region, polite live announcements, reduced-motion)
+   ├──▶ ThemeManager (live --pb-* tokens & system color-scheme tracking)
    └──▶ AudioController (Web Audio procedural paper/hardcover synthesis)
 ```
 
