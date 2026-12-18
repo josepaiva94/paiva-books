@@ -1,0 +1,366 @@
+import * as THREE from 'three';
+import type { ReadingDirection } from '../types/events';
+import type { BookMaterialOptions, EndpaperConfig } from '../types/materials';
+import {
+  createCoverFinishTextures,
+  createEndpaperTexture,
+  loadTextureInput,
+  type CoverFinishTextures,
+} from './ProceduralMaps';
+
+function createCoverBoardGeometry(): THREE.BoxGeometry {
+  const geom = new THREE.BoxGeometry(1, 1, 1);
+  const normal = geom.attributes.normal as THREE.BufferAttribute;
+  const uv = geom.attributes.uv as THREE.BufferAttribute;
+  // Flip UV on the -Y outer face so rotating +/-PI around Z presents cover art upright & unmirrored
+  for (let i = 0; i < normal.count; i++) {
+    if (normal.getY(i) < -0.5) {
+      uv.setXY(i, 1 - uv.getX(i), 1 - uv.getY(i));
+    }
+  }
+  uv.needsUpdate = true;
+  return geom;
+}
+
+export class CoverMesh {
+  readonly group = new THREE.Group();
+
+  private readonly frontPivot = new THREE.Group();
+  private readonly backPivot = new THREE.Group();
+  private readonly spineMesh: THREE.Mesh;
+  private readonly frontBoard: THREE.Mesh;
+  private readonly backBoard: THREE.Mesh;
+
+  private readonly boardGeometry = createCoverBoardGeometry();
+  private readonly spineGeometry: THREE.CylinderGeometry;
+  private readonly flatSpineGeometry = new THREE.BoxGeometry(1, 1, 1);
+
+  private readonly outerCoverMat: THREE.MeshPhysicalMaterial;
+  private readonly frontOuterMat: THREE.MeshPhysicalMaterial;
+  private readonly backOuterMat: THREE.MeshPhysicalMaterial;
+  private readonly spineMat: THREE.MeshPhysicalMaterial;
+  private readonly frontEndpaperMat: THREE.MeshStandardMaterial;
+  private readonly backEndpaperMat: THREE.MeshStandardMaterial;
+
+  private finishTextures: CoverFinishTextures | null = null;
+  private customTextures: THREE.Texture[] = [];
+  private hasExplicitFrontTexture = false;
+  private hasExplicitBackTexture = false;
+
+  private pageWidth: number;
+  private pageHeight: number;
+  private boardOverhang = 0.032;
+  private boardThickness = 0.014;
+  private spineWidthScale = 1.06;
+  private spineRounded = true;
+  private direction: ReadingDirection = 'ltr';
+
+  constructor(pageWidth: number, pageHeight: number, materials?: BookMaterialOptions) {
+    this.pageWidth = pageWidth;
+    this.pageHeight = pageHeight;
+
+    this.spineGeometry = new THREE.CylinderGeometry(0.5, 0.5, 1, 20, 1, false, -Math.PI / 2, Math.PI);
+    this.spineGeometry.rotateX(Math.PI / 2);
+
+    this.outerCoverMat = new THREE.MeshPhysicalMaterial({ color: '#1e293b', roughness: 0.78 });
+    this.frontOuterMat = new THREE.MeshPhysicalMaterial({ color: '#1e293b', roughness: 0.78 });
+    this.backOuterMat = new THREE.MeshPhysicalMaterial({ color: '#1e293b', roughness: 0.78 });
+    this.spineMat = new THREE.MeshPhysicalMaterial({ color: '#1e293b', roughness: 0.78 });
+
+    this.frontEndpaperMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+    this.backEndpaperMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+
+    // BoxGeometry faces: +X, -X, +Y (inner endpaper when open), -Y (outer cover when open), +Z, -Z
+    this.frontBoard = new THREE.Mesh(this.boardGeometry, [
+      this.outerCoverMat,
+      this.outerCoverMat,
+      this.frontEndpaperMat,
+      this.frontOuterMat,
+      this.outerCoverMat,
+      this.outerCoverMat,
+    ]);
+    this.frontBoard.castShadow = true;
+    this.frontBoard.receiveShadow = true;
+
+    this.backBoard = new THREE.Mesh(this.boardGeometry, [
+      this.outerCoverMat,
+      this.outerCoverMat,
+      this.backEndpaperMat,
+      this.backOuterMat,
+      this.outerCoverMat,
+      this.outerCoverMat,
+    ]);
+    this.backBoard.castShadow = true;
+    this.backBoard.receiveShadow = true;
+
+    this.spineMesh = new THREE.Mesh(this.spineGeometry, this.spineMat);
+    this.spineMesh.castShadow = true;
+    this.spineMesh.receiveShadow = true;
+
+    this.frontPivot.add(this.frontBoard);
+    this.backPivot.add(this.backBoard);
+    this.group.add(this.frontPivot, this.backPivot, this.spineMesh);
+
+    this.applyMaterials(materials);
+  }
+
+  setDimensions(pageWidth: number, pageHeight: number): void {
+    this.pageWidth = pageWidth;
+    this.pageHeight = pageHeight;
+    this.syncGeometrySizing();
+  }
+
+  setDirection(direction: ReadingDirection): void {
+    this.direction = direction;
+    this.syncGeometrySizing();
+  }
+
+  applyMaterials(materials?: BookMaterialOptions): void {
+    this.disposeCustomTextures();
+    this.finishTextures?.dispose();
+
+    const binding = materials?.binding ?? 'hardcover';
+    this.boardOverhang = materials?.boardOverhang ?? (binding === 'hardcover' ? 0.032 : 0.002);
+    this.boardThickness = materials?.boardThickness ?? (binding === 'hardcover' ? 0.014 : 0.004);
+    this.spineRounded = materials?.spine?.rounded ?? binding === 'hardcover';
+    this.spineWidthScale = materials?.spine?.widthScale ?? 1.06;
+
+    const coverOpts = materials?.cover;
+    const finish = coverOpts?.finish ?? (binding === 'hardcover' ? 'linen' : 'glossy');
+    this.finishTextures = createCoverFinishTextures(finish);
+
+    const baseColor = coverOpts?.color ?? '#1e293b';
+    const roughness = coverOpts?.roughness ?? this.finishTextures.roughness;
+    const metalness = coverOpts?.metalness ?? this.finishTextures.metalness;
+
+    const customNormal = coverOpts?.normalMap
+      ? loadTextureInput(coverOpts.normalMap, false)
+      : this.finishTextures.normalMap;
+    const customRough = coverOpts?.roughnessMap
+      ? loadTextureInput(coverOpts.roughnessMap, false)
+      : this.finishTextures.roughnessMap;
+    const customMetal = coverOpts?.metalnessMap
+      ? loadTextureInput(coverOpts.metalnessMap, false)
+      : coverOpts?.foilMaskMap
+        ? loadTextureInput(coverOpts.foilMaskMap, false)
+        : null;
+
+    if (coverOpts?.normalMap && customNormal) this.customTextures.push(customNormal);
+    if (coverOpts?.roughnessMap && customRough) this.customTextures.push(customRough);
+    if (customMetal) this.customTextures.push(customMetal);
+
+    const configureCoverMat = (mat: THREE.MeshPhysicalMaterial, texInput?: typeof coverOpts extends undefined ? never : NonNullable<typeof coverOpts>['frontTexture'], colorOverride?: string) => {
+      mat.color.set(texInput ? '#ffffff' : (colorOverride ?? baseColor));
+      mat.roughness = roughness;
+      mat.metalness = customMetal ? Math.max(metalness, 0.82) : metalness;
+      mat.clearcoat = this.finishTextures?.clearcoat ?? 0;
+      mat.normalMap = customNormal;
+      mat.normalScale.setScalar(coverOpts?.normalScale ?? 0.65);
+      mat.roughnessMap = customRough;
+      mat.metalnessMap = customMetal;
+      if (texInput) {
+        const tex = loadTextureInput(texInput, true);
+        this.customTextures.push(tex);
+        mat.map = tex;
+      } else {
+        mat.map = null;
+      }
+      mat.needsUpdate = true;
+    };
+
+    this.hasExplicitFrontTexture = Boolean(coverOpts?.frontTexture);
+    this.hasExplicitBackTexture = Boolean(coverOpts?.backTexture);
+    configureCoverMat(this.outerCoverMat);
+    configureCoverMat(this.frontOuterMat, coverOpts?.frontTexture);
+    configureCoverMat(this.backOuterMat, coverOpts?.backTexture);
+
+    const spineColor = materials?.spine?.color ?? baseColor;
+    configureCoverMat(this.spineMat, materials?.spine?.texture, spineColor);
+    if (materials?.spine?.foilMaskMap) {
+      const spineFoil = loadTextureInput(materials.spine.foilMaskMap, false);
+      this.customTextures.push(spineFoil);
+      this.spineMat.metalnessMap = spineFoil;
+      this.spineMat.metalness = 0.88;
+      this.spineMat.needsUpdate = true;
+    }
+
+    this.spineMesh.geometry = this.spineRounded ? this.spineGeometry : this.flatSpineGeometry;
+
+    this.applyEndpaper(this.frontEndpaperMat, materials?.endpapers?.front);
+    this.applyEndpaper(this.backEndpaperMat, materials?.endpapers?.back);
+
+    this.syncGeometrySizing();
+  }
+
+  private applyEndpaper(mat: THREE.MeshStandardMaterial, config?: EndpaperConfig): void {
+    if (config?.image) {
+      const tex = loadTextureInput(config.image, true);
+      if (config.repeat) {
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(config.repeat[0], config.repeat[1]);
+      }
+      this.customTextures.push(tex);
+      mat.map = tex;
+      mat.color.set('#ffffff');
+    } else {
+      const tex = createEndpaperTexture(config);
+      if (tex) {
+        this.customTextures.push(tex);
+        mat.map = tex;
+        mat.color.set('#ffffff');
+      } else {
+        mat.map = null;
+        mat.color.set(config?.color ?? '#efe9dc');
+      }
+    }
+    mat.needsUpdate = true;
+  }
+
+  getBoardThickness(): number {
+    return this.boardThickness;
+  }
+
+  getBoardOverhang(): number {
+    return this.boardOverhang;
+  }
+
+  private syncGeometrySizing(): void {
+    const boardW = this.pageWidth + this.boardOverhang;
+    const boardH = this.pageHeight + this.boardOverhang * 2;
+    const isRtl = this.direction === 'rtl';
+
+    this.frontBoard.scale.set(boardW, this.boardThickness, boardH);
+    this.backBoard.scale.set(boardW, this.boardThickness, boardH);
+
+    // When open (pivot angle = 0), LTR front is on -X and back is on +X.
+    // RTL mirrors front to +X and back to -X.
+    const frontSign = isRtl ? 1 : -1;
+    const backSign = isRtl ? -1 : 1;
+
+    this.frontBoard.position.set(frontSign * (boardW / 2), this.boardThickness / 2, 0);
+    this.backBoard.position.set(backSign * (boardW / 2), this.boardThickness / 2, 0);
+  }
+
+  /**
+   * Updates front/back board hinge kinematics and spine profile.
+   * @param openFactor 0 = closed, 1 = open flat spread
+   * @param closedSide 'front' | 'back' | 'none'
+   * @param totalBlockThickness Current interior paper stack thickness
+   */
+  updateKinematics(
+    openFactor: number,
+    closedSide: 'front' | 'back' | 'none',
+    totalBlockThickness: number,
+  ): void {
+    const f = Math.min(1, Math.max(0, openFactor));
+    const isRtl = this.direction === 'rtl';
+    const boardH = this.pageHeight + this.boardOverhang * 2;
+    const spineThickness = Math.max(
+      this.boardThickness * 1.4,
+      (totalBlockThickness + this.boardThickness * 0.4) * this.spineWidthScale,
+    );
+
+    if (closedSide === 'front') {
+      // Front board closes over stack onto the back board's side
+      const hingeY = (1 - f) * (this.boardThickness + totalBlockThickness);
+      const angle = (1 - f) * (isRtl ? Math.PI : -Math.PI);
+      this.frontPivot.position.set(0, hingeY, 0);
+      this.frontPivot.rotation.set(0, 0, angle);
+      this.backPivot.position.set(0, 0, 0);
+      this.backPivot.rotation.set(0, 0, 0);
+    } else if (closedSide === 'back') {
+      // Back board closes over stack onto the front board's side
+      const hingeY = (1 - f) * (this.boardThickness + totalBlockThickness);
+      const angle = (1 - f) * (isRtl ? -Math.PI : Math.PI);
+      this.backPivot.position.set(0, hingeY, 0);
+      this.backPivot.rotation.set(0, 0, angle);
+      this.frontPivot.position.set(0, 0, 0);
+      this.frontPivot.rotation.set(0, 0, 0);
+    } else {
+      this.frontPivot.position.set(0, 0, 0);
+      this.frontPivot.rotation.set(0, 0, 0);
+      this.backPivot.position.set(0, 0, 0);
+      this.backPivot.rotation.set(0, 0, 0);
+    }
+
+    // Position and orient spine cleanly between open flat and closed vertical bridge
+    const closedSign =
+      closedSide === 'front'
+        ? isRtl
+          ? 1
+          : -1
+        : closedSide === 'back'
+          ? isRtl
+            ? -1
+            : 1
+          : 0;
+
+    if (this.spineRounded) {
+      const spineCenterY =
+        f < 1
+          ? (1 - f) * (this.boardThickness + totalBlockThickness * 0.5)
+          : this.boardThickness * 0.5;
+      this.spineMesh.scale.set(
+        spineThickness * (0.65 + 0.35 * (1 - f)),
+        this.boardThickness * (1 + (1 - f) * 0.4),
+        boardH,
+      );
+      this.spineMesh.position.set(closedSign * 0.004 * (1 - f), spineCenterY, 0);
+      this.spineMesh.rotation.set(0, 0, closedSign * (1 - f) * (Math.PI / 2));
+    } else {
+      this.spineMesh.scale.set(
+        spineThickness,
+        this.boardThickness + (1 - f) * totalBlockThickness,
+        boardH,
+      );
+      this.spineMesh.position.set(
+        0,
+        (this.boardThickness + (1 - f) * totalBlockThickness) / 2,
+        0,
+      );
+      this.spineMesh.rotation.set(0, 0, 0);
+    }
+  }
+
+  /** Direct texture assignment for dynamic front/back cover faces (e.g. from PageSource page 0 / last) */
+  setCoverArtworkTexture(side: 'front' | 'back', texture: THREE.Texture | null): void {
+    if (side === 'front' && this.hasExplicitFrontTexture) return;
+    if (side === 'back' && this.hasExplicitBackTexture) return;
+    const mat = side === 'front' ? this.frontOuterMat : this.backOuterMat;
+    if (texture) {
+      mat.map = texture;
+      mat.color.set('#ffffff');
+    }
+    mat.needsUpdate = true;
+  }
+
+  private disposeCustomTextures(): void {
+    for (const tex of this.customTextures) {
+      tex.dispose();
+    }
+    this.customTextures = [];
+  }
+
+  dispose(): void {
+    this.disposeCustomTextures();
+    this.finishTextures?.dispose();
+    this.boardGeometry.dispose();
+    this.spineGeometry.dispose();
+    this.flatSpineGeometry.dispose();
+    this.outerCoverMat.dispose();
+    this.frontOuterMat.dispose();
+    this.backOuterMat.dispose();
+    this.spineMat.dispose();
+    this.frontEndpaperMat.dispose();
+    this.backEndpaperMat.dispose();
+  }
+}

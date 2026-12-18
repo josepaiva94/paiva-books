@@ -1,0 +1,222 @@
+import * as THREE from 'three';
+
+export interface PageCurlUniforms {
+  [uniform: string]: THREE.IUniform<unknown>;
+  uPageWidth: THREE.IUniform<number>;
+  uPageHeight: THREE.IUniform<number>;
+  uSpineRotation: THREE.IUniform<number>;
+  uConeAngle: THREE.IUniform<number>;
+  uApexZ: THREE.IUniform<number>;
+  uGutterHeight: THREE.IUniform<number>;
+  uGravitySag: THREE.IUniform<number>;
+  uStiffness: THREE.IUniform<number>;
+  uSideSign: THREE.IUniform<number>;
+  uStackLeftY: THREE.IUniform<number>;
+  uStackRightY: THREE.IUniform<number>;
+  uMapFront: THREE.IUniform<THREE.Texture>;
+  uMapBack: THREE.IUniform<THREE.Texture>;
+  uPaperTint: THREE.IUniform<THREE.Color>;
+  uGrainIntensity: THREE.IUniform<number>;
+  uGutterAO: THREE.IUniform<number>;
+}
+
+let fallbackWhiteTexture: THREE.DataTexture | null = null;
+
+export function getFallbackPageTexture(): THREE.DataTexture {
+  if (!fallbackWhiteTexture) {
+    const data = new Uint8Array([252, 250, 245, 255]);
+    fallbackWhiteTexture = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+    fallbackWhiteTexture.colorSpace = THREE.SRGBColorSpace;
+    fallbackWhiteTexture.needsUpdate = true;
+  }
+  return fallbackWhiteTexture;
+}
+
+export function createPageCurlUniforms(
+  pageWidth: number,
+  pageHeight: number,
+): PageCurlUniforms {
+  const fallback = getFallbackPageTexture();
+  return {
+    uPageWidth: { value: pageWidth },
+    uPageHeight: { value: pageHeight },
+    uSpineRotation: { value: 0 },
+    uConeAngle: { value: Math.PI / 2 },
+    uApexZ: { value: -25 * pageHeight },
+    uGutterHeight: { value: 0.018 },
+    uGravitySag: { value: 0.025 },
+    uStiffness: { value: 0.45 },
+    uSideSign: { value: 1 },
+    uStackLeftY: { value: 0 },
+    uStackRightY: { value: 0 },
+    uMapFront: { value: fallback },
+    uMapBack: { value: fallback },
+    uPaperTint: { value: new THREE.Color('#fcfaf5') },
+    uGrainIntensity: { value: 0.15 },
+    uGutterAO: { value: 0.35 },
+  };
+}
+
+const CURL_VERTEX_COMMON = /* glsl */ `
+uniform float uPageWidth;
+uniform float uPageHeight;
+uniform float uSpineRotation;
+uniform float uConeAngle;
+uniform float uApexZ;
+uniform float uGutterHeight;
+uniform float uGravitySag;
+uniform float uStiffness;
+uniform float uSideSign;
+uniform float uStackLeftY;
+uniform float uStackRightY;
+varying vec2 vCurlUv;
+
+vec3 paivaEvaluateCurl(float u, float v) {
+  float uc = clamp(u, 0.0, 1.0);
+  float vc = clamp(v, 0.0, 1.0);
+  float xFlat = uc * uPageWidth;
+  float zFlat = (0.5 - vc) * uPageHeight;
+
+  float minApex = 0.65 * uPageHeight;
+  float maxApex = 25.0 * uPageHeight;
+  float apexSign = uApexZ < 0.0 ? -1.0 : 1.0;
+  float apexZ = apexSign * clamp(abs(uApexZ), minApex, maxApex);
+
+  float s = apexZ < 0.0 ? 1.0 : -1.0;
+  float dz = zFlat - apexZ;
+  float R = length(vec2(xFlat, dz));
+  float beta = atan(xFlat, s * dz);
+
+  float sinT = max(sin(uConeAngle), 0.008);
+  float cosT = cos(uConeAngle);
+  float r = R * sinT;
+  float alpha = beta / sinT;
+
+  float xc = r * sin(alpha);
+  float yc = r * cosT * (1.0 - cos(alpha));
+  float zc = apexZ + s * R * (cosT * cosT + sinT * sinT * cos(alpha));
+
+  float yGutter = uGutterHeight * sin(3.14159265 * pow(uc, 0.65)) * pow(max(0.0, 1.0 - uc), 0.4);
+
+  float rho = clamp(uSpineRotation, 0.0, 3.14159265);
+  float cosR = cos(rho);
+  float sinR = sin(rho);
+
+  float xr = xc * cosR - yc * sinR;
+  float yr = xc * sinR + yc * cosR + yGutter * abs(cosR);
+
+  float sag = (1.0 - clamp(uStiffness, 0.0, 1.0)) * uGravitySag * uc * uc * sinR;
+  float yBase = mix(uStackRightY, uStackLeftY, rho / 3.14159265);
+  float minStackY = min(uStackLeftY, uStackRightY);
+
+  return vec3(uSideSign * xr, max(minStackY, yr + yBase - sag), zc);
+}
+`;
+
+export function createPageCurlMaterial(
+  uniforms: PageCurlUniforms,
+  options?: { roughness?: number },
+): THREE.MeshStandardMaterial {
+  const material = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: options?.roughness ?? 0.82,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  });
+
+  material.customProgramCacheKey = () => 'paiva-page-curl-standard-v1';
+
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${CURL_VERTEX_COMMON}`)
+      .replace(
+        '#include <beginnormal_vertex>',
+        /* glsl */ `
+        float baseU = clamp(position.x, 0.0, 1.0);
+        float baseV = clamp(0.5 - position.z, 0.0, 1.0);
+        vCurlUv = vec2(baseU, baseV);
+        float eps = 0.001;
+        vec3 pu0 = paivaEvaluateCurl(max(0.0, baseU - eps), baseV);
+        vec3 pu1 = paivaEvaluateCurl(min(1.0, baseU + eps), baseV);
+        vec3 pv0 = paivaEvaluateCurl(baseU, max(0.0, baseV - eps));
+        vec3 pv1 = paivaEvaluateCurl(baseU, min(1.0, baseV + eps));
+        vec3 objectNormal = normalize(cross(pu1 - pu0, pv1 - pv0));
+        if (length(objectNormal) < 0.0001) {
+          objectNormal = vec3(0.0, 1.0, 0.0);
+        }
+        `,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `vec3 transformed = paivaEvaluateCurl(clamp(position.x, 0.0, 1.0), clamp(0.5 - position.z, 0.0, 1.0));`,
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `
+        #include <common>
+        uniform sampler2D uMapFront;
+        uniform sampler2D uMapBack;
+        uniform vec3 uPaperTint;
+        uniform float uGrainIntensity;
+        uniform float uGutterAO;
+        uniform float uSpineRotation;
+        uniform float uSideSign;
+        varying vec2 vCurlUv;
+
+        float paivaPaperNoise(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+        }
+        `,
+      )
+      .replace(
+        '#include <map_fragment>',
+        /* glsl */ `
+        #include <map_fragment>
+        bool isRecto = uSideSign > 0.0 ? gl_FrontFacing : !gl_FrontFacing;
+        vec2 sampleUv = vCurlUv;
+        vec4 pageTexel;
+        if (uSideSign > 0.0) {
+          pageTexel = isRecto
+            ? texture2D(uMapFront, sampleUv)
+            : texture2D(uMapBack, vec2(1.0 - sampleUv.x, sampleUv.y));
+        } else {
+          pageTexel = isRecto
+            ? texture2D(uMapFront, vec2(1.0 - sampleUv.x, sampleUv.y))
+            : texture2D(uMapBack, sampleUv);
+        }
+        float grain = (paivaPaperNoise(sampleUv * 420.0) - 0.5) * 0.055 * uGrainIntensity;
+        float aoFactor = 1.0 - uGutterAO * exp(-sampleUv.x / 0.14) * (1.0 - 0.85 * sin(clamp(uSpineRotation, 0.0, 3.14159265)));
+        diffuseColor.rgb *= pageTexel.rgb * uPaperTint * aoFactor + grain;
+        `,
+      );
+  };
+
+  return material;
+}
+
+export function createPageCurlDepthMaterial(
+  uniforms: PageCurlUniforms,
+): THREE.MeshDepthMaterial {
+  const depthMaterial = new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking,
+    side: THREE.DoubleSide,
+  });
+
+  depthMaterial.customProgramCacheKey = () => 'paiva-page-curl-depth-v1';
+
+  depthMaterial.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${CURL_VERTEX_COMMON}`)
+      .replace(
+        '#include <begin_vertex>',
+        `vec3 transformed = paivaEvaluateCurl(clamp(position.x, 0.0, 1.0), clamp(0.5 - position.z, 0.0, 1.0));`,
+      );
+  };
+
+  return depthMaterial;
+}

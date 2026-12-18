@@ -1,0 +1,242 @@
+import * as THREE from 'three';
+import type { PageEdgeOptions, PaperMaterialOptions } from '../types/materials';
+import {
+  createPageCurlMaterial,
+  createPageCurlUniforms,
+  getFallbackPageTexture,
+  type PageCurlUniforms,
+} from './shaders/pageCurl.glsl';
+import { createPageEdgeMaterial, type PageEdgeMaterialHandle } from './shaders/pageEdge.glsl';
+
+function createSheetUnitGeometry(segX = 24, segZ = 8): THREE.PlaneGeometry {
+  const geom = new THREE.PlaneGeometry(1, 1, segX, segZ);
+  geom.rotateX(-Math.PI / 2);
+  geom.translate(0.5, 0, 0);
+  return geom;
+}
+
+export class PageStackMesh {
+  readonly group = new THREE.Group();
+
+  private readonly blockGeometry: THREE.BoxGeometry;
+  private readonly topPageGeometry: THREE.PlaneGeometry;
+  private readonly leftBlock: THREE.Mesh;
+  private readonly rightBlock: THREE.Mesh;
+  private readonly leftTopPage: THREE.Mesh;
+  private readonly rightTopPage: THREE.Mesh;
+
+  private readonly leftEdgeHandle: PageEdgeMaterialHandle;
+  private readonly rightEdgeHandle: PageEdgeMaterialHandle;
+  private readonly innerBlockMaterial: THREE.MeshStandardMaterial;
+
+  private readonly leftTopUniforms: PageCurlUniforms;
+  private readonly rightTopUniforms: PageCurlUniforms;
+  private readonly leftTopMaterial: THREE.MeshStandardMaterial;
+  private readonly rightTopMaterial: THREE.MeshStandardMaterial;
+
+  private pageWidth: number;
+  private pageHeight: number;
+  private leftHeight = 0.04;
+  private rightHeight = 0.04;
+  private boardThickness = 0.014;
+
+  constructor(
+    pageWidth: number,
+    pageHeight: number,
+    paperOptions?: PaperMaterialOptions,
+    edgeOptions?: PageEdgeOptions,
+  ) {
+    this.pageWidth = pageWidth;
+    this.pageHeight = pageHeight;
+
+    this.blockGeometry = new THREE.BoxGeometry(1, 1, 1);
+    this.topPageGeometry = createSheetUnitGeometry(24, 4);
+
+    this.leftEdgeHandle = createPageEdgeMaterial(edgeOptions, 24);
+    this.rightEdgeHandle = createPageEdgeMaterial(edgeOptions, 24);
+    this.innerBlockMaterial = new THREE.MeshStandardMaterial({
+      color: paperOptions?.tint ?? '#fcfaf5',
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+
+    const leftMaterials = [
+      this.leftEdgeHandle.material,
+      this.leftEdgeHandle.material,
+      this.innerBlockMaterial,
+      this.innerBlockMaterial,
+      this.leftEdgeHandle.material,
+      this.leftEdgeHandle.material,
+    ];
+    const rightMaterials = [
+      this.rightEdgeHandle.material,
+      this.rightEdgeHandle.material,
+      this.innerBlockMaterial,
+      this.innerBlockMaterial,
+      this.rightEdgeHandle.material,
+      this.rightEdgeHandle.material,
+    ];
+
+    this.leftBlock = new THREE.Mesh(this.blockGeometry, leftMaterials);
+    this.leftBlock.castShadow = true;
+    this.leftBlock.receiveShadow = true;
+
+    this.rightBlock = new THREE.Mesh(this.blockGeometry, rightMaterials);
+    this.rightBlock.castShadow = true;
+    this.rightBlock.receiveShadow = true;
+
+    const paperRoughness = this.resolvePaperRoughness(paperOptions);
+    this.leftTopUniforms = createPageCurlUniforms(pageWidth, pageHeight);
+    this.leftTopUniforms.uSideSign.value = -1;
+    this.leftTopUniforms.uGutterHeight.value = 0.015;
+    this.leftTopMaterial = createPageCurlMaterial(this.leftTopUniforms, {
+      roughness: paperRoughness,
+    });
+
+    this.rightTopUniforms = createPageCurlUniforms(pageWidth, pageHeight);
+    this.rightTopUniforms.uSideSign.value = 1;
+    this.rightTopUniforms.uGutterHeight.value = 0.015;
+    this.rightTopMaterial = createPageCurlMaterial(this.rightTopUniforms, {
+      roughness: paperRoughness,
+    });
+
+    this.leftTopPage = new THREE.Mesh(this.topPageGeometry, this.leftTopMaterial);
+    this.leftTopPage.receiveShadow = true;
+
+    this.rightTopPage = new THREE.Mesh(this.topPageGeometry, this.rightTopMaterial);
+    this.rightTopPage.receiveShadow = true;
+
+    this.applyPaperOptions(paperOptions);
+    this.group.add(this.leftBlock, this.rightBlock, this.leftTopPage, this.rightTopPage);
+    this.syncTransforms();
+  }
+
+  private resolvePaperRoughness(paperOptions?: PaperMaterialOptions): number {
+    if (paperOptions?.roughness !== undefined) return paperOptions.roughness;
+    switch (paperOptions?.finish) {
+      case 'glossy':
+        return 0.28;
+      case 'satin':
+        return 0.52;
+      case 'uncoated':
+        return 0.92;
+      default:
+        return 0.82;
+    }
+  }
+
+  setDimensions(pageWidth: number, pageHeight: number, boardThickness: number): void {
+    this.pageWidth = pageWidth;
+    this.pageHeight = pageHeight;
+    this.boardThickness = boardThickness;
+    this.leftTopUniforms.uPageWidth.value = pageWidth;
+    this.leftTopUniforms.uPageHeight.value = pageHeight;
+    this.rightTopUniforms.uPageWidth.value = pageWidth;
+    this.rightTopUniforms.uPageHeight.value = pageHeight;
+    this.syncTransforms();
+  }
+
+  updateStacks(
+    leftHeight: number,
+    rightHeight: number,
+    leftSheets: number,
+    rightSheets: number,
+    showLeftTop: boolean,
+    showRightTop: boolean,
+  ): void {
+    this.leftHeight = Math.max(0, leftHeight);
+    this.rightHeight = Math.max(0, rightHeight);
+
+    this.leftEdgeHandle.update(undefined, Math.max(1, leftSheets));
+    this.rightEdgeHandle.update(undefined, Math.max(1, rightSheets));
+
+    this.leftTopPage.visible = showLeftTop;
+    this.rightTopPage.visible = showRightTop;
+
+    this.syncTransforms();
+  }
+
+  setTopPageTextures(leftTex: THREE.Texture | null, rightTex: THREE.Texture | null): void {
+    const fallback = getFallbackPageTexture();
+    this.leftTopUniforms.uMapFront.value = leftTex ?? fallback;
+    this.rightTopUniforms.uMapFront.value = rightTex ?? fallback;
+  }
+
+  applyPaperOptions(paperOptions?: PaperMaterialOptions): void {
+    const tint = paperOptions?.tint ?? '#fcfaf5';
+    const grain = paperOptions?.grainIntensity ?? 0.15;
+    const gutterAO = paperOptions?.gutterAOIntensity ?? 0.35;
+    const roughness = this.resolvePaperRoughness(paperOptions);
+
+    this.innerBlockMaterial.color.set(tint);
+    for (const [uniforms, mat] of [
+      [this.leftTopUniforms, this.leftTopMaterial],
+      [this.rightTopUniforms, this.rightTopMaterial],
+    ] as const) {
+      uniforms.uPaperTint.value.set(tint);
+      uniforms.uGrainIntensity.value = grain;
+      uniforms.uGutterAO.value = gutterAO;
+      mat.roughness = roughness;
+    }
+  }
+
+  applyEdgeOptions(edgeOptions?: PageEdgeOptions): void {
+    this.leftEdgeHandle.update(edgeOptions);
+    this.rightEdgeHandle.update(edgeOptions);
+  }
+
+  getLeftTopY(): number {
+    return this.boardThickness + this.leftHeight;
+  }
+
+  getRightTopY(): number {
+    return this.boardThickness + this.rightHeight;
+  }
+
+  private syncTransforms(): void {
+    const blockW = Math.max(0.05, this.pageWidth - 0.004);
+    const blockH = Math.max(0.05, this.pageHeight - 0.004);
+
+    if (this.leftHeight > 0.0008) {
+      this.leftBlock.visible = true;
+      this.leftBlock.scale.set(blockW, this.leftHeight, blockH);
+      this.leftBlock.position.set(
+        -this.pageWidth / 2,
+        this.boardThickness + this.leftHeight / 2,
+        0,
+      );
+    } else {
+      this.leftBlock.visible = false;
+    }
+
+    if (this.rightHeight > 0.0008) {
+      this.rightBlock.visible = true;
+      this.rightBlock.scale.set(blockW, this.rightHeight, blockH);
+      this.rightBlock.position.set(
+        this.pageWidth / 2,
+        this.boardThickness + this.rightHeight / 2,
+        0,
+      );
+    } else {
+      this.rightBlock.visible = false;
+    }
+
+    const leftY = this.getLeftTopY() + 0.0005;
+    const rightY = this.getRightTopY() + 0.0005;
+
+    this.leftTopUniforms.uStackLeftY.value = leftY;
+    this.leftTopUniforms.uStackRightY.value = leftY;
+    this.rightTopUniforms.uStackLeftY.value = rightY;
+    this.rightTopUniforms.uStackRightY.value = rightY;
+  }
+
+  dispose(): void {
+    this.blockGeometry.dispose();
+    this.topPageGeometry.dispose();
+    this.leftEdgeHandle.material.dispose();
+    this.rightEdgeHandle.material.dispose();
+    this.innerBlockMaterial.dispose();
+    this.leftTopMaterial.dispose();
+    this.rightTopMaterial.dispose();
+  }
+}
