@@ -1,0 +1,179 @@
+import type {
+  CustomLightingRig,
+  LightingPreset,
+  PaivaBookTheme,
+  PaivaBookThemeTokens,
+  ResolvedPaivaBookTheme,
+  StageBackdropOptions,
+  ThemePreset,
+} from '../types/theme';
+
+export const THEME_TOKEN_CSS_VARS: Record<keyof PaivaBookThemeTokens, string> = {
+  brandPrimary: '--pb-brand-primary',
+  brandSecondary: '--pb-brand-secondary',
+  bgStage: '--pb-bg-stage',
+  surface: '--pb-surface',
+  surfaceGlass: '--pb-surface-glass',
+  text: '--pb-text',
+  textMuted: '--pb-text-muted',
+  border: '--pb-border',
+  radius: '--pb-radius',
+  fontFamily: '--pb-font-family',
+  shadow: '--pb-shadow',
+  zIndex: '--pb-z-index',
+};
+
+export const THEME_PRESETS: Record<Exclude<ThemePreset, 'system'>, PaivaBookThemeTokens> = {
+  light: {
+    brandPrimary: '#2563eb',
+    brandSecondary: '#0f172a',
+    bgStage: '#f1f5f9',
+    surface: '#ffffff',
+    surfaceGlass: 'rgba(255, 255, 255, 0.86)',
+    text: '#0f172a',
+    textMuted: '#475569',
+    border: 'rgba(15, 23, 42, 0.12)',
+    radius: '10px',
+    fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    shadow: '0 12px 32px rgba(15, 23, 42, 0.12)',
+    zIndex: 20,
+  },
+  dark: {
+    brandPrimary: '#60a5fa',
+    brandSecondary: '#e2e8f0',
+    bgStage: '#0b1120',
+    surface: '#111827',
+    surfaceGlass: 'rgba(17, 24, 39, 0.86)',
+    text: '#f8fafc',
+    textMuted: '#94a3b8',
+    border: 'rgba(248, 250, 252, 0.14)',
+    radius: '10px',
+    fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    shadow: '0 14px 36px rgba(0, 0, 0, 0.45)',
+    zIndex: 20,
+  },
+  sepia: {
+    brandPrimary: '#9a3412',
+    brandSecondary: '#431407',
+    bgStage: '#ede4d3',
+    surface: '#f7f1e5',
+    surfaceGlass: 'rgba(247, 241, 229, 0.88)',
+    text: '#292018',
+    textMuted: '#6b5a4a',
+    border: 'rgba(67, 20, 7, 0.15)',
+    radius: '10px',
+    fontFamily: 'Georgia, "Times New Roman", serif',
+    shadow: '0 12px 30px rgba(41, 32, 24, 0.14)',
+    zIndex: 20,
+  },
+  'high-contrast': {
+    brandPrimary: '#ffff00',
+    brandSecondary: '#00ffff',
+    bgStage: '#000000',
+    surface: '#000000',
+    surfaceGlass: 'rgba(0, 0, 0, 0.96)',
+    text: '#ffffff',
+    textMuted: '#e5e5e5',
+    border: '#ffffff',
+    radius: '4px',
+    fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    shadow: '0 0 0 2px #ffffff',
+    zIndex: 20,
+  },
+};
+
+export const LIGHTING_PRESETS: Record<LightingPreset, Required<CustomLightingRig>> = {
+  studio: {
+    ambientColor: '#ffffff',
+    ambientIntensity: 0.55,
+    keyLightColor: '#fffdf8',
+    keyLightIntensity: 1.35,
+    keyLightPosition: [2.4, 4.2, 2.8],
+    fillLightColor: '#dbeafe',
+    fillLightIntensity: 0.45,
+    rimLightColor: '#ffffff',
+    rimLightIntensity: 0.35,
+    castShadows: true,
+    shadowSoftness: 0.65,
+  },
+  warm: {
+    ambientColor: '#fff3e0',
+    ambientIntensity: 0.58,
+    keyLightColor: '#ffe0b2',
+    keyLightIntensity: 1.4,
+    keyLightPosition: [2.6, 3.8, 2.4],
+    fillLightColor: '#fde68a',
+    fillLightIntensity: 0.4,
+    rimLightColor: '#fff7ed',
+    rimLightIntensity: 0.3,
+    castShadows: true,
+    shadowSoftness: 0.75,
+  },
+  dramatic: {
+    ambientColor: '#cbd5e1',
+    ambientIntensity: 0.25,
+    keyLightColor: '#fffaf0',
+    keyLightIntensity: 1.9,
+    keyLightPosition: [3.2, 3.4, 1.8],
+    fillLightColor: '#64748b',
+    fillLightIntensity: 0.2,
+    rimLightColor: '#93c5fd',
+    rimLightIntensity: 0.6,
+    castShadows: true,
+    shadowSoftness: 0.4,
+  },
+  flat: {
+    ambientColor: '#ffffff',
+    ambientIntensity: 0.95,
+    keyLightColor: '#ffffff',
+    keyLightIntensity: 0.55,
+    keyLightPosition: [0, 5, 1.5],
+    fillLightColor: '#ffffff',
+    fillLightIntensity: 0.35,
+    rimLightColor: '#ffffff',
+    rimLightIntensity: 0.1,
+    castShadows: false,
+    shadowSoftness: 0.5,
+  },
+};
+
+function stripUndefined<T extends object>(obj: Partial<T> | undefined): Partial<T> {
+  if (!obj) return {};
+  const result: Partial<T> = {};
+  for (const key of Object.keys(obj) as Array<keyof T>) {
+    const value = obj[key];
+    if (value !== undefined) {
+      result[key] = value;
+    }
+  }
+  return result;
+}
+
+export function resolveTheme(
+  theme?: PaivaBookTheme,
+  prefersDark = false,
+): ResolvedPaivaBookTheme {
+  const requestedPreset = theme?.preset ?? 'light';
+  const resolvedPreset: Exclude<ThemePreset, 'system'> =
+    requestedPreset === 'system' ? (prefersDark ? 'dark' : 'light') : requestedPreset;
+
+  const tokens: PaivaBookThemeTokens = {
+    ...THEME_PRESETS[resolvedPreset],
+    ...stripUndefined(theme?.tokens),
+  };
+
+  const backdrop: StageBackdropOptions = theme?.backdrop ?? { type: 'transparent' };
+
+  const lightingInput = theme?.lighting ?? 'studio';
+  const lighting: Required<CustomLightingRig> =
+    typeof lightingInput === 'string'
+      ? { ...LIGHTING_PRESETS[lightingInput] }
+      : { ...LIGHTING_PRESETS.studio, ...stripUndefined(lightingInput) };
+
+  return {
+    preset: resolvedPreset,
+    tokens,
+    backdrop,
+    lighting,
+  };
+}

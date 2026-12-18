@@ -1,0 +1,59 @@
+{
+  "name": "@paiva-books/core",
+  "version": "0.1.0",
+  "type": "module",
+  "sideEffects": ["./dist/element.js", "./dist/theme.css"],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "browser": "./dist/paiva-books.umd.cjs"
+    },
+    "./element": {
+      "types": "./dist/element.d.ts",
+      "import": "./dist/element.js"
+    },
+    "./pdf": {
+      "types": "./dist/adapters/pdf/index.d.ts",
+      "import": "./dist/adapters/pdf/index.js"
+    },
+    "./images": {
+      "types": "./dist/adapters/images/index.d.ts",
+      "import": "./dist/adapters/images/index.js"
+    },
+    "./html": {
+      "types": "./dist/adapters/html/index.d.ts",
+      "import": "./dist/adapters/html/index.js"
+    },
+    "./ui": {
+      "types": "./dist/ui/index.d.ts",
+      "import": "./dist/ui/index.js"
+    },
+    "./theme.css": "./dist/theme.css"
+  },
+  "scripts": {
+    "build": "vite build && vite build --config vite.umd.config.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "peerDependencies": {
+    "pdfjs-dist": ">=4.0.0 <6.0.0"
+  },
+  "peerDependenciesMeta": {
+    "pdfjs-dist": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/three": "^0.174.0",
+    "pdfjs-dist": "^4.10.38",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0",
+    "vite-plugin-dts": "^4.5.3"
+  }
+}
