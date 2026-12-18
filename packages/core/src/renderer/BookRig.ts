@@ -82,6 +82,7 @@ export class BookRig {
       this.pageHeight,
       materials?.paper,
       materials?.pageEdges,
+      this.coverMesh.getBoardThickness(),
     );
 
     this.ribbonMesh = new RibbonMesh(
@@ -133,6 +134,21 @@ export class BookRig {
     this.stackMesh.applyEdgeOptions(materials?.pageEdges);
     this.ribbonMesh.applyOptions(materials?.ribbonBookmark);
     this.sheetPool.applyPaperOptions(materials?.paper);
+
+    if (this.stateModel.getShowCover()) {
+      const frontTex = this.textures.get(0) ?? null;
+      if (frontTex) {
+        this.coverMesh.setCoverArtworkTexture('front', frontTex);
+      }
+      const totalPages = this.stateModel.getPageCount();
+      if (totalPages >= 2 && totalPages % 2 === 0) {
+        const backTex = this.textures.get(totalPages - 1) ?? null;
+        if (backTex) {
+          this.coverMesh.setCoverArtworkTexture('back', backTex);
+        }
+      }
+    }
+
     this.syncBookGeometry();
   }
 
@@ -326,6 +342,8 @@ export class BookRig {
 
     const pageIndex = frontPage ?? backPage ?? fromInfo.canonicalPage;
     const sideSign = this.getTurningSideSign(params.direction);
+    const coverTurnSide = this.getCoverTurnSide(params.fromSpread, params.toSpread);
+    const isHardcover = (this.materialsOptions.binding ?? 'hardcover') === 'hardcover';
 
     this.pendingFlipCount += 1;
     this.ribbonMesh.triggerImpulse(sideSign);
@@ -349,6 +367,7 @@ export class BookRig {
       initialProgress: params.initialProgress,
       targetProgress: params.targetProgress,
       delaySeconds: params.delaySeconds,
+      renderMesh: !(coverTurnSide !== null && isHardcover),
       frontPage,
       backPage,
       frontTex: this.getTexture(frontPage),
@@ -406,49 +425,28 @@ export class BookRig {
     this.ribbonMesh.update(dt, topY, openFactor);
   }
 
-  private syncBookGeometry(): void {
-    const dist = this.stateModel.getSheetDistribution(this.continuousSpread);
-    const heights = computeStackHeights(dist.totalSheets, dist.leftSheets, {
-      minThickness: this.materialsOptions.minThickness,
-      maxThickness: this.materialsOptions.maxThickness,
-    });
-
-    const spreadInfo = this.stateModel.getSpreadInfo();
-    const openFactor = this.stateModel.getOpenFactor(this.continuousSpread);
+  private getCoverTurnSide(fromSpread: number, toSpread: number): 'front' | 'back' | null {
+    if (!this.stateModel.getShowCover() || this.stateModel.getMode() === 'single') {
+      return null;
+    }
+    if ((fromSpread === 0 && toSpread === 1) || (fromSpread === 1 && toSpread === 0)) {
+      return 'front';
+    }
+    const totalPages = this.stateModel.getPageCount();
     const totalSpreads = this.stateModel.getTotalSpreads();
-
-    const closedSide: 'front' | 'back' | 'none' =
-      !this.stateModel.getShowCover() || this.stateModel.getMode() === 'single'
-        ? 'none'
-        : this.continuousSpread < 1 && totalSpreads > 1
-          ? 'front'
-          : this.stateModel.getPageCount() >= 2 &&
-              this.stateModel.getPageCount() % 2 === 0 &&
-              this.continuousSpread > Math.max(0, totalSpreads - 2)
-            ? 'back'
-            : 'none';
-
-    const showLeftTop =
-      openFactor > 0.05 &&
-      (spreadInfo.physicalLeftPage !== null || dist.leftSheets > 0.01);
-    const showRightTop =
-      openFactor > 0.05 &&
-      (spreadInfo.physicalRightPage !== null || dist.rightSheets > 0.01);
-
-    this.stackMesh.updateStacks(
-      heights.leftHeight,
-      heights.rightHeight,
-      dist.leftSheets,
-      dist.rightSheets,
-      showLeftTop,
-      showRightTop,
-    );
-
-    this.coverMesh.updateKinematics(openFactor, closedSide, heights.blockThickness);
-    this.syncRestingSpreadTextures();
+    const hasClosedBack = totalPages >= 2 && totalPages % 2 === 0;
+    if (
+      hasClosedBack &&
+      totalSpreads >= 2 &&
+      ((fromSpread === totalSpreads - 2 && toSpread === totalSpreads - 1) ||
+        (fromSpread === totalSpreads - 1 && toSpread === totalSpreads - 2))
+    ) {
+      return 'back';
+    }
+    return null;
   }
 
-  private syncRestingSpreadTextures(): void {
+  private resolveRestingPages(): { leftPage: number | null; rightPage: number | null } {
     const activeTurns = this.sheetPool.getActiveTurns();
     const spread = this.stateModel.getSpreadInfo();
 
@@ -483,6 +481,67 @@ export class BookRig {
       }
     }
 
+    return { leftPage, rightPage };
+  }
+
+  private syncBookGeometry(): void {
+    const dist = this.stateModel.getSheetDistribution(this.continuousSpread);
+    const heights = computeStackHeights(dist.totalSheets, dist.leftSheets, {
+      minThickness: this.materialsOptions.minThickness,
+      maxThickness: this.materialsOptions.maxThickness,
+    });
+
+    const openFactor = this.stateModel.getOpenFactor(this.continuousSpread);
+    const totalSpreads = this.stateModel.getTotalSpreads();
+
+    const closedSide: 'front' | 'back' | 'none' =
+      !this.stateModel.getShowCover() || this.stateModel.getMode() === 'single'
+        ? 'none'
+        : this.continuousSpread < 1
+          ? 'front'
+          : this.stateModel.getPageCount() >= 2 &&
+              this.stateModel.getPageCount() % 2 === 0 &&
+              this.continuousSpread > Math.max(0, totalSpreads - 2)
+            ? 'back'
+            : 'none';
+
+    const { leftPage, rightPage } = this.resolveRestingPages();
+    const showLeftTop = openFactor > 0.02 && leftPage !== null;
+    const showRightTop = openFactor > 0.02 && rightPage !== null;
+
+    this.stackMesh.updateStacks(
+      heights.leftHeight,
+      heights.rightHeight,
+      dist.leftSheets,
+      dist.rightSheets,
+      showLeftTop,
+      showRightTop,
+    );
+
+    const isHardcover = (this.materialsOptions.binding ?? 'hardcover') === 'hardcover';
+    const activeTurns = this.sheetPool.getActiveTurns();
+    const hasSoftcoverFrontCurl =
+      !isHardcover &&
+      openFactor > 0.002 &&
+      openFactor < 0.998 &&
+      activeTurns.some(
+        (t) => t.renderMesh && this.getCoverTurnSide(t.fromSpread, t.toSpread) === 'front',
+      );
+    const hasSoftcoverBackCurl =
+      !isHardcover &&
+      openFactor > 0.002 &&
+      openFactor < 0.998 &&
+      activeTurns.some(
+        (t) => t.renderMesh && this.getCoverTurnSide(t.fromSpread, t.toSpread) === 'back',
+      );
+    this.coverMesh.setBoardVisibility(!hasSoftcoverFrontCurl, !hasSoftcoverBackCurl);
+
+    this.coverMesh.updateKinematics(openFactor, closedSide, heights.blockThickness);
+    this.stackMesh.setTopPageTextures(this.getTexture(leftPage), this.getTexture(rightPage));
+  }
+
+  private syncRestingSpreadTextures(): void {
+    const { leftPage, rightPage } = this.resolveRestingPages();
     this.stackMesh.setTopPageTextures(this.getTexture(leftPage), this.getTexture(rightPage));
   }
 

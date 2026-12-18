@@ -1,0 +1,209 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { BookStateModel } from '../src/engine/BookState';
+import { BookRig } from '../src/renderer/BookRig';
+import { CoverMesh } from '../src/renderer/CoverMesh';
+import { PageStackMesh } from '../src/renderer/PageStackMesh';
+
+function worldBox(root: THREE.Object3D, object: THREE.Object3D): THREE.Box3 {
+  root.updateMatrixWorld(true);
+  return new THREE.Box3().setFromObject(object);
+}
+
+describe('CoverMesh & BookRig kinematics', () => {
+  const pageWidth = 1;
+  const pageHeight = 1.4;
+  const blockThickness = 0.08;
+
+  for (const binding of ['hardcover', 'softcover'] as const) {
+    for (const direction of ['ltr', 'rtl'] as const) {
+      it(`elevates closed front cover strictly above stack without spine overlap (${binding}, ${direction})`, () => {
+        const cover = new CoverMesh(pageWidth, pageHeight, { binding });
+        cover.setDirection(direction);
+        const boardThickness = cover.getBoardThickness();
+
+        const stack = new PageStackMesh(
+          pageWidth,
+          pageHeight,
+          undefined,
+          undefined,
+          boardThickness,
+        );
+        const rightSide = direction === 'ltr';
+        stack.updateStacks(
+          rightSide ? 0 : blockThickness,
+          rightSide ? blockThickness : 0,
+          rightSide ? 0 : 20,
+          rightSide ? 20 : 0,
+          false,
+          false,
+        );
+
+        cover.updateKinematics(0, 'front', blockThickness);
+
+        const frontBoard = cover.group.getObjectByName('frontBoard')!;
+        const spine = cover.group.getObjectByName('spine')!;
+        const stackBlock = stack.group.getObjectByName(
+          rightSide ? 'rightBlock' : 'leftBlock',
+        )!;
+
+        const frontBox = worldBox(cover.group, frontBoard);
+        const stackBox = worldBox(stack.group, stackBlock);
+        const spineBox = worldBox(cover.group, spine);
+
+        expect(frontBox.min.y).toBeGreaterThanOrEqual(stackBox.max.y + 0.001);
+        expect(spineBox.max.y).toBeLessThanOrEqual(frontBox.max.y + 0.001);
+
+        if (direction === 'ltr') {
+          expect(spineBox.max.x).toBeLessThanOrEqual(0.001);
+        } else {
+          expect(spineBox.min.x).toBeGreaterThanOrEqual(-0.001);
+        }
+
+        cover.dispose();
+        stack.dispose();
+      });
+
+      it(`elevates closed back cover strictly above stack without spine overlap (${binding}, ${direction})`, () => {
+        const cover = new CoverMesh(pageWidth, pageHeight, { binding });
+        cover.setDirection(direction);
+        const boardThickness = cover.getBoardThickness();
+
+        const stack = new PageStackMesh(
+          pageWidth,
+          pageHeight,
+          undefined,
+          undefined,
+          boardThickness,
+        );
+        const leftSide = direction === 'ltr';
+        stack.updateStacks(
+          leftSide ? blockThickness : 0,
+          leftSide ? 0 : blockThickness,
+          leftSide ? 20 : 0,
+          leftSide ? 0 : 20,
+          false,
+          false,
+        );
+
+        cover.updateKinematics(0, 'back', blockThickness);
+
+        const backBoard = cover.group.getObjectByName('backBoard')!;
+        const spine = cover.group.getObjectByName('spine')!;
+        const stackBlock = stack.group.getObjectByName(
+          leftSide ? 'leftBlock' : 'rightBlock',
+        )!;
+
+        const backBox = worldBox(cover.group, backBoard);
+        const stackBox = worldBox(stack.group, stackBlock);
+        const spineBox = worldBox(cover.group, spine);
+
+        expect(backBox.min.y).toBeGreaterThanOrEqual(stackBox.max.y + 0.001);
+        expect(spineBox.max.y).toBeLessThanOrEqual(backBox.max.y + 0.001);
+
+        if (direction === 'ltr') {
+          expect(spineBox.min.x).toBeGreaterThanOrEqual(-0.001);
+        } else {
+          expect(spineBox.max.x).toBeLessThanOrEqual(0.001);
+        }
+
+        cover.dispose();
+        stack.dispose();
+      });
+
+      it(`flattens covers and spine cleanly below board thickness when open (${binding}, ${direction})`, () => {
+        const cover = new CoverMesh(pageWidth, pageHeight, { binding });
+        cover.setDirection(direction);
+        const boardThickness = cover.getBoardThickness();
+
+        cover.updateKinematics(1, 'none', blockThickness);
+
+        const frontBox = worldBox(cover.group, cover.group.getObjectByName('frontBoard')!);
+        const backBox = worldBox(cover.group, cover.group.getObjectByName('backBoard')!);
+        const spineBox = worldBox(cover.group, cover.group.getObjectByName('spine')!);
+
+        expect(frontBox.max.y).toBeLessThanOrEqual(boardThickness + 1e-4);
+        expect(backBox.max.y).toBeLessThanOrEqual(boardThickness + 1e-4);
+        expect(spineBox.max.y).toBeLessThanOrEqual(boardThickness + 1e-4);
+
+        cover.dispose();
+      });
+    }
+  }
+
+  it('preserves Page 0 cover artwork across updateMaterials preset switches', () => {
+    const state = new BookStateModel({ pageCount: 6, showCover: true, mode: 'double' });
+    const rig = new BookRig(state, 1 / 1.4, { binding: 'hardcover' });
+
+    const page0Tex = new THREE.DataTexture(new Uint8Array([220, 40, 40, 255]), 1, 1);
+    rig.setPageTexture(0, page0Tex);
+
+    rig.updateMaterials({
+      binding: 'softcover',
+      cover: { finish: 'glossy', color: '#9f1239' },
+      spine: { color: '#881337', rounded: false },
+    });
+
+    const frontBoard = rig.group.getObjectByName('frontBoard') as THREE.Mesh;
+    const materials = frontBoard.material as THREE.Material[];
+    const outerMat = materials[3] as THREE.MeshPhysicalMaterial;
+    expect(outerMat.map).toBe(page0Tex);
+
+    rig.dispose();
+    page0Tex.dispose();
+  });
+
+  it('hides TurningSheet for hardcover cover flips, shows it for interior spreads, and curls softcover covers', () => {
+    const state = new BookStateModel({ pageCount: 8, showCover: true, mode: 'double' });
+    const rig = new BookRig(state, 1 / 1.4, { binding: 'hardcover' });
+
+    const getVisibleSheets = (): THREE.Mesh[] => {
+      const meshes: THREE.Mesh[] = [];
+      rig.group.traverse((obj) => {
+        if (
+          obj instanceof THREE.Mesh &&
+          obj.customDepthMaterial !== undefined &&
+          obj.visible
+        ) {
+          meshes.push(obj);
+        }
+      });
+      return meshes;
+    };
+
+    // Hardcover cover open (spread 0 -> 1): rigid cover rotates without duplicate TurningSheet
+    rig.jumpToSpread(1, true);
+    rig.update(0.05);
+    expect(getVisibleSheets()).toHaveLength(0);
+
+    // Finish cover open animation
+    for (let i = 0; i < 120; i++) rig.update(1 / 60);
+    expect(state.getSpreadInfo().spreadIndex).toBe(1);
+
+    // Interior turn (spread 1 -> 2): TurningSheet renders visible curl
+    rig.jumpToSpread(2, true);
+    rig.update(0.05);
+    expect(getVisibleSheets()).toHaveLength(1);
+
+    for (let i = 0; i < 120; i++) rig.update(1 / 60);
+    expect(state.getSpreadInfo().spreadIndex).toBe(2);
+
+    // Switch to softcover and test cover flip (spread 0 -> 1)
+    rig.updateMaterials({ binding: 'softcover' });
+    rig.jumpToSpread(0, false);
+
+    const frontBoard = rig.group.getObjectByName('frontBoard') as THREE.Mesh;
+    expect(frontBoard.visible).toBe(true);
+
+    rig.jumpToSpread(1, true);
+    rig.update(0.05);
+    expect(getVisibleSheets()).toHaveLength(1);
+    expect(frontBoard.visible).toBe(false);
+
+    for (let i = 0; i < 120; i++) rig.update(1 / 60);
+    expect(state.getSpreadInfo().spreadIndex).toBe(1);
+    expect(frontBoard.visible).toBe(true);
+
+    rig.dispose();
+  });
+});

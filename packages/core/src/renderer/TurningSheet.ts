@@ -30,6 +30,7 @@ export interface ActiveTurnPayload {
   settlePulse: number;
   settleVelocity: number;
   delayRemaining: number;
+  renderMesh: boolean;
   frontPage: number | null;
   backPage: number | null;
   onProgress?: (progress: number, curlAngle: number, velocity: number) => void;
@@ -88,6 +89,17 @@ export class TurningSheet {
     this.uniforms.uGutterAO.value = paperOptions?.gutterAOIntensity ?? 0.35;
     if (paperOptions?.roughness !== undefined) {
       this.material.roughness = paperOptions.roughness;
+    } else if (paperOptions?.finish !== undefined) {
+      this.material.roughness =
+        paperOptions.finish === 'glossy'
+          ? 0.28
+          : paperOptions.finish === 'satin'
+            ? 0.52
+            : paperOptions.finish === 'uncoated'
+              ? 0.92
+              : 0.82;
+    } else {
+      this.material.roughness = 0.82;
     }
   }
 
@@ -222,6 +234,7 @@ export class TurningSheetPool {
     initialProgress?: number;
     targetProgress?: 0 | 1;
     delaySeconds?: number;
+    renderMesh?: boolean;
     frontPage: number | null;
     backPage: number | null;
     frontTex: THREE.Texture | null;
@@ -242,8 +255,9 @@ export class TurningSheetPool {
     if (!sheet) return null;
 
     const progress = params.initialProgress ?? 0;
+    const renderMesh = params.renderMesh ?? true;
     sheet.setTextures(params.frontTex, params.backTex);
-    sheet.mesh.visible = (params.delaySeconds ?? 0) <= 0;
+    sheet.mesh.visible = renderMesh && (params.delaySeconds ?? 0) <= 0;
 
     const payload: ActiveTurnPayload = {
       id: this.nextTurnId++,
@@ -260,6 +274,7 @@ export class TurningSheetPool {
       settlePulse: 0,
       settleVelocity: 0,
       delayRemaining: params.delaySeconds ?? 0,
+      renderMesh,
       frontPage: params.frontPage,
       backPage: params.backPage,
       onProgress: params.onProgress,
@@ -323,11 +338,11 @@ export class TurningSheetPool {
 
       if (turn.delayRemaining > 0) {
         turn.delayRemaining = Math.max(0, turn.delayRemaining - safeDt);
-        turn.sheet.mesh.visible = turn.delayRemaining === 0;
+        turn.sheet.mesh.visible = turn.renderMesh && turn.delayRemaining === 0;
         if (turn.delayRemaining > 0) continue;
       }
 
-      turn.sheet.mesh.visible = true;
+      turn.sheet.mesh.visible = turn.renderMesh;
 
       let finished = false;
       if (turn.mode === 'spring') {
@@ -356,18 +371,26 @@ export class TurningSheetPool {
       }
 
       const clampedProgress = Math.min(1, Math.max(0, turn.spring.position));
-      const elevationOffset = 0.0012 * (i + 1);
-      const curlAngle = turn.sheet.applyCurl(
-        clampedProgress,
-        turn.verticalBias,
-        this.physics.paperStiffness,
-        this.physics.gravitySag,
-        turn.sideSign,
-        stackLeftY,
-        stackRightY,
-        elevationOffset,
-        turn.settlePulse,
-      );
+      const elevationOffset = 0.0022 + 0.0015 * i;
+      const curlAngle = turn.renderMesh
+        ? turn.sheet.applyCurl(
+            clampedProgress,
+            turn.verticalBias,
+            this.physics.paperStiffness,
+            this.physics.gravitySag,
+            turn.sideSign,
+            stackLeftY,
+            stackRightY,
+            elevationOffset,
+            turn.settlePulse,
+          )
+        : computeCurlFromDrag(
+            clampedProgress,
+            turn.verticalBias,
+            this.physics.paperStiffness,
+            this.pageHeight,
+            turn.settlePulse,
+          ).spineRotation;
 
       turn.onProgress?.(clampedProgress, curlAngle, turn.spring.velocity);
 

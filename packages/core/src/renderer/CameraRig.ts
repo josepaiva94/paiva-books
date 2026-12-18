@@ -38,7 +38,7 @@ export class CameraRig {
   private readonly hitPoint = new THREE.Vector3();
 
   constructor(aspect = 4 / 3) {
-    this.camera = new THREE.PerspectiveCamera(34, aspect, 0.1, 60);
+    this.camera = new THREE.PerspectiveCamera(34, aspect, 0.15, 45);
     this.applyCameraPose();
   }
 

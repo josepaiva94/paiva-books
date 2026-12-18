@@ -45,9 +45,11 @@ export class PageStackMesh {
     pageHeight: number,
     paperOptions?: PaperMaterialOptions,
     edgeOptions?: PageEdgeOptions,
+    boardThickness = 0.014,
   ) {
     this.pageWidth = pageWidth;
     this.pageHeight = pageHeight;
+    this.boardThickness = boardThickness;
 
     this.blockGeometry = new THREE.BoxGeometry(1, 1, 1);
     this.topPageGeometry = createSheetUnitGeometry(24, 4);
@@ -78,10 +80,12 @@ export class PageStackMesh {
     ];
 
     this.leftBlock = new THREE.Mesh(this.blockGeometry, leftMaterials);
+    this.leftBlock.name = 'leftBlock';
     this.leftBlock.castShadow = true;
     this.leftBlock.receiveShadow = true;
 
     this.rightBlock = new THREE.Mesh(this.blockGeometry, rightMaterials);
+    this.rightBlock.name = 'rightBlock';
     this.rightBlock.castShadow = true;
     this.rightBlock.receiveShadow = true;
 
@@ -92,6 +96,9 @@ export class PageStackMesh {
     this.leftTopMaterial = createPageCurlMaterial(this.leftTopUniforms, {
       roughness: paperRoughness,
     });
+    this.leftTopMaterial.polygonOffset = true;
+    this.leftTopMaterial.polygonOffsetFactor = -1;
+    this.leftTopMaterial.polygonOffsetUnits = -1;
 
     this.rightTopUniforms = createPageCurlUniforms(pageWidth, pageHeight);
     this.rightTopUniforms.uSideSign.value = 1;
@@ -99,11 +106,16 @@ export class PageStackMesh {
     this.rightTopMaterial = createPageCurlMaterial(this.rightTopUniforms, {
       roughness: paperRoughness,
     });
+    this.rightTopMaterial.polygonOffset = true;
+    this.rightTopMaterial.polygonOffsetFactor = -1;
+    this.rightTopMaterial.polygonOffsetUnits = -1;
 
     this.leftTopPage = new THREE.Mesh(this.topPageGeometry, this.leftTopMaterial);
+    this.leftTopPage.name = 'leftTopPage';
     this.leftTopPage.receiveShadow = true;
 
     this.rightTopPage = new THREE.Mesh(this.topPageGeometry, this.rightTopMaterial);
+    this.rightTopPage.name = 'rightTopPage';
     this.rightTopPage.receiveShadow = true;
 
     this.applyPaperOptions(paperOptions);
@@ -221,8 +233,8 @@ export class PageStackMesh {
       this.rightBlock.visible = false;
     }
 
-    const leftY = this.getLeftTopY() + 0.0005;
-    const rightY = this.getRightTopY() + 0.0005;
+    const leftY = this.getLeftTopY() + 0.0012;
+    const rightY = this.getRightTopY() + 0.0012;
 
     this.leftTopUniforms.uStackLeftY.value = leftY;
     this.leftTopUniforms.uStackRightY.value = leftY;

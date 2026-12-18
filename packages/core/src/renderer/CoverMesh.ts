@@ -8,6 +8,8 @@ import {
   type CoverFinishTextures,
 } from './ProceduralMaps';
 
+const CLOSED_BOARD_CLEARANCE = 0.0015;
+
 function createCoverBoardGeometry(): THREE.BoxGeometry {
   const geom = new THREE.BoxGeometry(1, 1, 1);
   const normal = geom.attributes.normal as THREE.BufferAttribute;
@@ -87,6 +89,7 @@ export class CoverMesh {
       this.outerCoverMat,
       this.outerCoverMat,
     ]);
+    this.frontBoard.name = 'frontBoard';
     this.frontBoard.castShadow = true;
     this.frontBoard.receiveShadow = true;
 
@@ -98,10 +101,12 @@ export class CoverMesh {
       this.outerCoverMat,
       this.outerCoverMat,
     ]);
+    this.backBoard.name = 'backBoard';
     this.backBoard.castShadow = true;
     this.backBoard.receiveShadow = true;
 
     this.spineMesh = new THREE.Mesh(this.spineGeometry, this.spineMat);
+    this.spineMesh.name = 'spine';
     this.spineMesh.castShadow = true;
     this.spineMesh.receiveShadow = true;
 
@@ -233,6 +238,11 @@ export class CoverMesh {
     return this.boardOverhang;
   }
 
+  setBoardVisibility(showFront: boolean, showBack: boolean): void {
+    this.frontBoard.visible = showFront;
+    this.backBoard.visible = showBack;
+  }
+
   private syncGeometrySizing(): void {
     const boardW = this.pageWidth + this.boardOverhang;
     const boardH = this.pageHeight + this.boardOverhang * 2;
@@ -268,10 +278,14 @@ export class CoverMesh {
       this.boardThickness * 1.4,
       (totalBlockThickness + this.boardThickness * 0.4) * this.spineWidthScale,
     );
+    // Rotating local y in [0, boardThickness] by +/-PI flips it to [-boardThickness, 0],
+    // so hingeY needs 2 * boardThickness + totalBlockThickness + clearance to clear the paper stack.
+    const closedTotalHeight =
+      this.boardThickness * 2 + totalBlockThickness + CLOSED_BOARD_CLEARANCE;
 
     if (closedSide === 'front') {
       // Front board closes over stack onto the back board's side
-      const hingeY = (1 - f) * (this.boardThickness + totalBlockThickness);
+      const hingeY = (1 - f) * closedTotalHeight;
       const angle = (1 - f) * (isRtl ? Math.PI : -Math.PI);
       this.frontPivot.position.set(0, hingeY, 0);
       this.frontPivot.rotation.set(0, 0, angle);
@@ -279,7 +293,7 @@ export class CoverMesh {
       this.backPivot.rotation.set(0, 0, 0);
     } else if (closedSide === 'back') {
       // Back board closes over stack onto the front board's side
-      const hingeY = (1 - f) * (this.boardThickness + totalBlockThickness);
+      const hingeY = (1 - f) * closedTotalHeight;
       const angle = (1 - f) * (isRtl ? -Math.PI : Math.PI);
       this.backPivot.position.set(0, hingeY, 0);
       this.backPivot.rotation.set(0, 0, angle);
@@ -305,28 +319,24 @@ export class CoverMesh {
           : 0;
 
     if (this.spineRounded) {
-      const spineCenterY =
-        f < 1
-          ? (1 - f) * (this.boardThickness + totalBlockThickness * 0.5)
-          : this.boardThickness * 0.5;
-      this.spineMesh.scale.set(
-        spineThickness * (0.65 + 0.35 * (1 - f)),
-        this.boardThickness * (1 + (1 - f) * 0.4),
-        boardH,
-      );
-      this.spineMesh.position.set(closedSign * 0.004 * (1 - f), spineCenterY, 0);
+      const closedSpineDepth = Math.max(this.boardThickness * 1.6, closedTotalHeight * 0.42);
+      const openSpineDepth = this.boardThickness * 1.6;
+      const scaleX = closedTotalHeight * (1 - f) + spineThickness * f;
+      const scaleY = closedSpineDepth * (1 - f) + openSpineDepth * f;
+      const centerY = closedTotalHeight * 0.5 * (1 - f) + this.boardThickness * 0.85 * f;
+      const posX = closedSign * 0.0004 * (1 - f);
+      this.spineMesh.scale.set(scaleX, scaleY, boardH);
+      this.spineMesh.position.set(posX, centerY, 0);
       this.spineMesh.rotation.set(0, 0, closedSign * (1 - f) * (Math.PI / 2));
     } else {
-      this.spineMesh.scale.set(
-        spineThickness,
-        this.boardThickness + (1 - f) * totalBlockThickness,
-        boardH,
-      );
-      this.spineMesh.position.set(
-        0,
-        (this.boardThickness + (1 - f) * totalBlockThickness) / 2,
-        0,
-      );
+      const scaleX = this.boardThickness * (1 - f) + spineThickness * f;
+      const scaleY =
+        Math.max(this.boardThickness * 0.9, closedTotalHeight - 0.0004) * (1 - f) +
+        this.boardThickness * 0.9 * f;
+      const posX = closedSign * (this.boardThickness * 0.5 + 0.0002) * (1 - f);
+      const posY = closedTotalHeight * 0.5 * (1 - f) + this.boardThickness * 0.45 * f;
+      this.spineMesh.scale.set(scaleX, scaleY, boardH);
+      this.spineMesh.position.set(posX, posY, 0);
       this.spineMesh.rotation.set(0, 0, 0);
     }
   }
