@@ -299,6 +299,18 @@ describe('DefaultReaderUI', () => {
       expect(
         thumbsDrawer.querySelector('.pb-thumb-btn[aria-current="page"]')?.getAttribute('data-page-index'),
       ).toBe('0');
+      expect(
+        thumbsDrawer.querySelector('.pb-thumb-btn[data-page-index="0"]')?.getAttribute('data-pb-bookmarked'),
+      ).toBe('true');
+
+      book.setBookmark(4);
+      expect(
+        thumbsDrawer.querySelector('.pb-thumb-btn[data-page-index="0"]')?.hasAttribute('data-pb-bookmarked'),
+      ).toBe(false);
+      expect(
+        thumbsDrawer.querySelector('.pb-thumb-btn[data-page-index="4"]')?.getAttribute('data-pb-bookmarked'),
+      ).toBe('true');
+      book.setBookmark(0);
     } finally {
       globalThis.IntersectionObserver = origIntersectionObserver;
     }
@@ -309,6 +321,8 @@ describe('DefaultReaderUI', () => {
     const searchDrawer = container.querySelector<HTMLElement>('[part="search"]')!;
     const searchInput = searchDrawer.querySelector<HTMLInputElement>('.pb-search-input')!;
     const searchForm = searchDrawer.querySelector<HTMLFormElement>('.pb-search-form')!;
+    expect(searchInput.id).toBeTruthy();
+    expect(searchInput.name).toBe('pb-search');
     searchInput.value = 'anatomy';
     searchForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await new Promise((r) => setTimeout(r, 20));
@@ -383,5 +397,19 @@ describe('DefaultReaderUI', () => {
       document.exitFullscreen = prevExitFs;
       hostParent.remove();
     }
+  });
+
+  it('keeps pseudo-elements outside :where() in theme.css so browser selectors remain valid', async () => {
+    const fsModuleId = 'node:fs';
+    const { existsSync, readFileSync } = (await import(/* @vite-ignore */ fsModuleId)) as {
+      existsSync: (path: string) => boolean;
+      readFileSync: (path: string, encoding: 'utf8') => string;
+    };
+    const cssPath = existsSync('src/ui/styles/theme.css')
+      ? 'src/ui/styles/theme.css'
+      : 'packages/core/src/ui/styles/theme.css';
+    const themeCss = readFileSync(cssPath, 'utf8');
+    expect(themeCss).not.toMatch(/:where\([^)]*::/);
+    expect(themeCss).toContain(':where(.pb-thumb-btn[data-pb-bookmarked="true"])::after');
   });
 });

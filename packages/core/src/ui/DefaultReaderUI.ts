@@ -221,7 +221,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
       }),
       book.on('zoomChange', () => this.syncButtons()),
       book.on('modeChange', () => this.syncButtons()),
-      book.on('bookmarkChange', () => this.syncButtons()),
+      book.on('bookmarkChange', () => this.syncAll()),
       book.on('themeChange', () => {
         this.renderBrandLogo();
         this.syncAll();
@@ -1004,6 +1004,8 @@ export class DefaultReaderUI implements PaivaBookUIController {
     form.className = 'pb-search-form';
 
     const input = document.createElement('input');
+    input.id = `pb-search-${this.instanceId}`;
+    input.name = 'pb-search';
     input.type = 'search';
     input.className = 'pb-search-input';
     input.placeholder = locale.searchPlaceholder;
@@ -1424,6 +1426,11 @@ export class DefaultReaderUI implements PaivaBookUIController {
           btn.removeAttribute('aria-current');
           delete btn.dataset.pbActive;
         }
+        if (state.bookmarkedPage === idx) {
+          btn.dataset.pbBookmarked = 'true';
+        } else {
+          delete btn.dataset.pbBookmarked;
+        }
       }
     }
 
@@ -1437,6 +1444,11 @@ export class DefaultReaderUI implements PaivaBookUIController {
         } else {
           btn.removeAttribute('aria-current');
           delete btn.dataset.pbActive;
+        }
+        if (state.bookmarkedPage === idx) {
+          btn.dataset.pbBookmarked = 'true';
+        } else {
+          delete btn.dataset.pbBookmarked;
         }
       }
     }
