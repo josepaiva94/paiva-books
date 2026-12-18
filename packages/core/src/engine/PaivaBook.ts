@@ -597,16 +597,22 @@ export class PaivaBook implements PaivaBookInstance {
 
   async next(): Promise<void> {
     this.assertNotDestroyed();
-    const nextPage = this.stateModel.getNextPage();
-    if (nextPage === null) return;
-    await this.goToPage(nextPage, { animate: true });
+    const totalSpreads = this.stateModel.getTotalSpreads();
+    if (totalSpreads === 0) return;
+    const nextSpreadIdx = this.bookRig.getTargetSpreadIndex() + 1;
+    if (nextSpreadIdx >= totalSpreads) return;
+    const target = this.stateModel.getSpreadByIndex(nextSpreadIdx);
+    await this.goToPage(target.canonicalPage, { animate: true });
   }
 
   async prev(): Promise<void> {
     this.assertNotDestroyed();
-    const prevPage = this.stateModel.getPrevPage();
-    if (prevPage === null) return;
-    await this.goToPage(prevPage, { animate: true });
+    const totalSpreads = this.stateModel.getTotalSpreads();
+    if (totalSpreads === 0) return;
+    const prevSpreadIdx = this.bookRig.getTargetSpreadIndex() - 1;
+    if (prevSpreadIdx < 0) return;
+    const target = this.stateModel.getSpreadByIndex(prevSpreadIdx);
+    await this.goToPage(target.canonicalPage, { animate: true });
   }
 
   async goToPage(page: number, options?: { animate?: boolean }): Promise<void> {

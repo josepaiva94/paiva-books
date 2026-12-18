@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import type { BookStateModel } from '../engine/BookState';
 import type { BookRig } from '../renderer/BookRig';
 import type { CameraRig } from '../renderer/CameraRig';
@@ -54,6 +55,9 @@ export class GestureController {
   private startClientY = 0;
   private startTime = 0;
   private maxMoveDist = 0;
+  private dragSpanPx = 320;
+  private dragTopPx = 0;
+  private dragBottomPx = 600;
 
   private lastProgress = 0;
   private lastSampleTime = 0;
@@ -164,6 +168,7 @@ export class GestureController {
           this.mode = 'flip';
           this.dragDirection = direction;
           this.lastProgress = 0.02;
+          this.captureScreenDragMetrics(rect, pageW, pageH);
           return;
         }
       }
@@ -217,26 +222,20 @@ export class GestureController {
 
     if (this.mode !== 'flip') return;
 
-    const rect = this.canvas.getBoundingClientRect();
-    const hit = this.cameraRig.screenToBookPlane(
-      e.clientX,
-      e.clientY,
-      rect,
-      this.bookRig.getActiveStackPlaneY(),
-    );
-    if (!hit) return;
-
-    const { width: pageW, height: pageH } = this.bookRig.getPageDimensions();
     const isRtl = this.stateModel.getDirection() === 'rtl';
     const startsOnRight =
       (!isRtl && this.dragDirection === 'forward') ||
       (isRtl && this.dragDirection === 'backward');
 
-    const rawProgress = startsOnRight
-      ? (pageW - hit.x) / (2 * pageW)
-      : (hit.x + pageW) / (2 * pageW);
-    const progress = clamp(rawProgress, 0.01, 0.99);
-    const verticalBias = clamp(hit.z / (pageH * 0.5), -1, 1);
+    const deltaX = e.clientX - this.startClientX;
+    const progress = clamp(
+      0.02 + (startsOnRight ? -deltaX : deltaX) / this.dragSpanPx,
+      0.01,
+      0.99,
+    );
+    const midY = (this.dragTopPx + this.dragBottomPx) * 0.5;
+    const halfH = Math.max(40, (this.dragBottomPx - this.dragTopPx) * 0.5);
+    const verticalBias = clamp((e.clientY - midY) / halfH, -1, 1);
 
     const now = performance.now();
     const dt = Math.max(0.004, (now - this.lastSampleTime) / 1000);
@@ -381,6 +380,35 @@ export class GestureController {
     if (config.tapEdgesToFlip !== undefined) this.tapEdgesToFlip = config.tapEdgesToFlip;
     if (config.pinchZoom !== undefined) this.pinchZoom = config.pinchZoom;
     if (config.doubleTapZoom !== undefined) this.doubleTapZoom = config.doubleTapZoom;
+  }
+
+  private captureScreenDragMetrics(
+    rect: DOMRect,
+    pageW: number,
+    pageH: number,
+  ): void {
+    const planeY = this.bookRig.getActiveStackPlaneY();
+    const cam = this.cameraRig.camera;
+    const projectX = (wx: number) => {
+      const p = new Vector3(wx, planeY, 0).project(cam);
+      return rect.left + (p.x * 0.5 + 0.5) * rect.width;
+    };
+    const projectY = (wz: number) => {
+      const p = new Vector3(0, planeY, wz).project(cam);
+      return rect.top + (-p.y * 0.5 + 0.5) * rect.height;
+    };
+
+    const lx = projectX(-pageW);
+    const rx = projectX(pageW);
+    const ty = projectY(-pageH * 0.5);
+    const by = projectY(pageH * 0.5);
+
+    this.dragSpanPx =
+      Number.isFinite(lx) && Number.isFinite(rx)
+        ? Math.max(120, Math.abs(rx - lx))
+        : Math.max(120, rect.width * 0.72);
+    this.dragTopPx = Number.isFinite(ty) ? ty : rect.top + rect.height * 0.12;
+    this.dragBottomPx = Number.isFinite(by) ? by : rect.bottom - rect.height * 0.12;
   }
 
   private classifyCorner(z: number, pageHeight: number, isRightSide: boolean): CornerId {

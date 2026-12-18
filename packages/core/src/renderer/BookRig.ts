@@ -56,6 +56,7 @@ export class BookRig {
   private pageHeight = 1.4;
   private materialsOptions: BookMaterialOptions;
   private continuousSpread: number;
+  private targetSpreadIndex: number;
   private activeDragTurnId: number | null = null;
   private pendingFlipCount = 0;
 
@@ -73,6 +74,7 @@ export class BookRig {
     this.pageWidth = 1;
     this.pageHeight = 1 / Math.max(0.35, Math.min(2.5, aspectRatio));
     this.continuousSpread = this.stateModel.getSpreadInfo().spreadIndex;
+    this.targetSpreadIndex = this.continuousSpread;
 
     this.coverMesh = new CoverMesh(this.pageWidth, this.pageHeight, materials);
     this.coverMesh.setDirection(this.stateModel.getDirection());
@@ -159,7 +161,12 @@ export class BookRig {
   syncStateConfiguration(): void {
     this.coverMesh.setDirection(this.stateModel.getDirection());
     this.continuousSpread = this.stateModel.getSpreadInfo().spreadIndex;
+    this.targetSpreadIndex = this.continuousSpread;
     this.syncBookGeometry();
+  }
+
+  getTargetSpreadIndex(): number {
+    return this.targetSpreadIndex;
   }
 
   setPageTexture(pageIndex: number, texture: THREE.Texture | null): void {
@@ -201,7 +208,7 @@ export class BookRig {
   }
 
   beginDrag(direction: FlipDirection, corner: CornerId): boolean {
-    if (this.activeDragTurnId !== null) return false;
+    if (this.activeDragTurnId !== null || this.sheetPool.hasActiveTurns()) return false;
     const current = this.stateModel.getSpreadInfo();
     const targetSpreadIndex =
       direction === 'forward' ? current.spreadIndex + 1 : current.spreadIndex - 1;
@@ -229,6 +236,7 @@ export class BookRig {
 
     if (!turn) return false;
     this.activeDragTurnId = turn.id;
+    this.targetSpreadIndex = targetSpreadIndex;
     return true;
   }
 
@@ -239,7 +247,12 @@ export class BookRig {
 
   releaseDrag(velocityOverride?: number): void {
     if (this.activeDragTurnId === null) return;
-    this.sheetPool.releaseDrag(this.activeDragTurnId, velocityOverride);
+    const turnId = this.activeDragTurnId;
+    const commit = this.sheetPool.releaseDrag(turnId, velocityOverride);
+    const turn = this.sheetPool.getActiveTurns().find((t) => t.id === turnId);
+    if (turn) {
+      this.targetSpreadIndex = commit ? turn.toSpread : turn.fromSpread;
+    }
     this.activeDragTurnId = null;
   }
 
@@ -253,9 +266,6 @@ export class BookRig {
     if (totalSpreads === 0) return;
 
     const clampedTarget = Math.min(totalSpreads - 1, Math.max(0, Math.round(targetSpread)));
-    if (clampedTarget === current.spreadIndex && !this.sheetPool.hasActiveTurns()) {
-      return;
-    }
 
     if (!animate) {
       this.sheetPool.cancelAll();
@@ -263,23 +273,69 @@ export class BookRig {
       const targetInfo = this.stateModel.getSpreadByIndex(clampedTarget);
       this.stateModel.setCurrentPage(targetInfo.canonicalPage);
       this.continuousSpread = clampedTarget;
+      this.targetSpreadIndex = clampedTarget;
       this.syncBookGeometry();
       this.events.onSpreadSettled?.(targetInfo);
       return;
     }
 
-    const diff = clampedTarget - current.spreadIndex;
-    if (diff === 0) return;
+    if (clampedTarget === this.targetSpreadIndex) {
+      return;
+    }
+
+    const active = this.sheetPool.getActiveTurns();
+    if (active.length === 1 && active[0]!.mode === 'spring') {
+      const single = active[0]!;
+      if (single.fromSpread === clampedTarget) {
+        this.sheetPool.reverseTurn(single.id, 0);
+        this.targetSpreadIndex = clampedTarget;
+        return;
+      }
+      if (single.toSpread === clampedTarget) {
+        this.sheetPool.reverseTurn(single.id, 1);
+        this.targetSpreadIndex = clampedTarget;
+        return;
+      }
+    }
+
+    const desiredDirection: FlipDirection =
+      clampedTarget > this.targetSpreadIndex ? 'forward' : 'backward';
+    const hasOpposingOrDrag =
+      this.activeDragTurnId !== null ||
+      (active.length > 0 && active[0]!.direction !== desiredDirection);
+
+    if (hasOpposingOrDrag) {
+      this.activeDragTurnId = null;
+      this.sheetPool.completeAllImmediately();
+    }
+
+    const remainingActive = this.sheetPool.getActiveTurns();
+    const startSpread =
+      remainingActive.length > 0
+        ? this.targetSpreadIndex
+        : this.stateModel.getSpreadInfo().spreadIndex;
+    const diff = clampedTarget - startSpread;
+    if (diff === 0) {
+      this.targetSpreadIndex = startSpread;
+      return;
+    }
 
     const direction: FlipDirection = diff > 0 ? 'forward' : 'backward';
     const step = direction === 'forward' ? 1 : -1;
     const distance = Math.abs(diff);
 
+    const latestActive = remainingActive[remainingActive.length - 1];
+    const baseDelay = latestActive
+      ? Math.max(0, 0.09 * (1 - Math.min(1, Math.max(0, latestActive.spring.position) / 0.22)))
+      : 0;
+
+    this.targetSpreadIndex = clampedTarget;
+
     // If flipping many spreads at once, fan up to 4 sheets cleanly onto the target spread
     const maxFan = Math.min(4, distance);
     if (distance <= maxFan) {
       for (let i = 0; i < distance; i++) {
-        const fromIdx = current.spreadIndex + i * step;
+        const fromIdx = startSpread + i * step;
         const toIdx = fromIdx + step;
         this.spawnTurn({
           fromSpread: fromIdx,
@@ -290,7 +346,7 @@ export class BookRig {
           mode: 'spring',
           initialProgress: 0,
           targetProgress: 1,
-          delaySeconds: i * 0.08,
+          delaySeconds: baseDelay + i * 0.08,
         });
       }
     } else {
@@ -298,7 +354,7 @@ export class BookRig {
         const isLast = i === maxFan - 1;
         const sampleSpread = isLast
           ? clampedTarget - step
-          : current.spreadIndex + Math.round((i / maxFan) * (distance - 1)) * step;
+          : startSpread + Math.round((i / maxFan) * (distance - 1)) * step;
         const toIdx = isLast ? clampedTarget : sampleSpread + step;
         this.spawnTurn({
           fromSpread: sampleSpread,
@@ -309,7 +365,7 @@ export class BookRig {
           mode: 'spring',
           initialProgress: 0,
           targetProgress: 1,
-          delaySeconds: i * 0.075,
+          delaySeconds: baseDelay + i * 0.075,
         });
       }
     }
@@ -373,9 +429,6 @@ export class BookRig {
       frontTex: this.getTexture(frontPage),
       backTex: this.getTexture(backPage),
       onProgress: (progress, curlAngle, velocity) => {
-        if (!this.sheetPool.getActiveTurns().length) return;
-        this.continuousSpread =
-          params.fromSpread + (params.toSpread - params.fromSpread) * progress;
         this.events.onFlipProgress?.({
           pageIndex,
           direction: params.direction,
@@ -388,7 +441,10 @@ export class BookRig {
         this.pendingFlipCount = Math.max(0, this.pendingFlipCount - 1);
         const settledInfo = completed ? toInfo : fromInfo;
         this.stateModel.setCurrentPage(settledInfo.canonicalPage);
-        this.continuousSpread = settledInfo.spreadIndex;
+        this.recomputeContinuousSpread();
+        if (!this.sheetPool.hasActiveTurns()) {
+          this.targetSpreadIndex = settledInfo.spreadIndex;
+        }
         this.syncBookGeometry();
 
         this.events.onFlipEnd?.({
@@ -409,16 +465,57 @@ export class BookRig {
       return null;
     }
 
-    this.syncRestingSpreadTextures();
+    this.recomputeContinuousSpread();
+    this.syncBookGeometry();
+    this.sheetPool.syncVisuals(
+      this.stackMesh.getLeftTopY(),
+      this.stackMesh.getRightTopY(),
+    );
     return turn;
   }
 
+  private recomputeContinuousSpread(): void {
+    const active = this.sheetPool.getActiveTurns();
+    if (active.length === 0) {
+      this.continuousSpread = this.stateModel.getSpreadInfo().spreadIndex;
+      return;
+    }
+
+    let isContiguous = true;
+    for (let i = 1; i < active.length; i++) {
+      if (active[i]!.fromSpread !== active[i - 1]!.toSpread) {
+        isContiguous = false;
+        break;
+      }
+    }
+
+    if (isContiguous) {
+      let cs = active[0]!.fromSpread;
+      for (const turn of active) {
+        const p = Math.min(1, Math.max(0, turn.spring.position));
+        cs += (turn.toSpread - turn.fromSpread) * p;
+      }
+      this.continuousSpread = cs;
+    } else {
+      let avgProgress = 0;
+      for (const turn of active) {
+        avgProgress += Math.min(1, Math.max(0, turn.spring.position));
+      }
+      avgProgress /= active.length;
+      const firstFrom = active[0]!.fromSpread;
+      const lastTo = active[active.length - 1]!.toSpread;
+      this.continuousSpread = firstFrom + (lastTo - firstFrom) * avgProgress;
+    }
+  }
+
   update(dt: number): void {
+    this.sheetPool.stepPhysics(dt);
+    this.recomputeContinuousSpread();
+    this.syncBookGeometry();
+
     const leftY = this.stackMesh.getLeftTopY();
     const rightY = this.stackMesh.getRightTopY();
-
-    this.sheetPool.update(dt, leftY, rightY);
-    this.syncBookGeometry();
+    this.sheetPool.syncVisuals(leftY, rightY);
 
     const openFactor = this.stateModel.getOpenFactor(this.continuousSpread);
     const topY = Math.max(leftY, rightY);
@@ -454,30 +551,19 @@ export class BookRig {
     let rightPage = spread.physicalRightPage;
 
     if (activeTurns.length > 0) {
-      // While flipping forward (LTR), the destination spread's right page sits underneath the curling sheet
-      const latest = activeTurns[activeTurns.length - 1];
-      if (latest) {
-        const fromInfo = this.stateModel.getSpreadByIndex(latest.fromSpread);
-        const toInfo = this.stateModel.getSpreadByIndex(latest.toSpread);
-        if (latest.direction === 'forward') {
-          leftPage =
-            this.stateModel.getDirection() === 'ltr'
-              ? fromInfo.physicalLeftPage
-              : toInfo.physicalLeftPage;
-          rightPage =
-            this.stateModel.getDirection() === 'ltr'
-              ? toInfo.physicalRightPage
-              : fromInfo.physicalRightPage;
-        } else {
-          leftPage =
-            this.stateModel.getDirection() === 'ltr'
-              ? toInfo.physicalLeftPage
-              : fromInfo.physicalLeftPage;
-          rightPage =
-            this.stateModel.getDirection() === 'ltr'
-              ? fromInfo.physicalRightPage
-              : toInfo.physicalRightPage;
-        }
+      // While flipping forward (LTR), the oldest turn's fromSpread holds left page
+      // and the newest turn's toSpread holds the revealed right page underneath.
+      const oldest = activeTurns[0]!;
+      const newest = activeTurns[activeTurns.length - 1]!;
+      const oldestFrom = this.stateModel.getSpreadByIndex(oldest.fromSpread);
+      const newestTo = this.stateModel.getSpreadByIndex(newest.toSpread);
+      const isLtr = this.stateModel.getDirection() === 'ltr';
+      if (newest.direction === 'forward') {
+        leftPage = isLtr ? oldestFrom.physicalLeftPage : newestTo.physicalLeftPage;
+        rightPage = isLtr ? newestTo.physicalRightPage : oldestFrom.physicalRightPage;
+      } else {
+        leftPage = isLtr ? newestTo.physicalLeftPage : oldestFrom.physicalLeftPage;
+        rightPage = isLtr ? oldestFrom.physicalRightPage : newestTo.physicalRightPage;
       }
     }
 
@@ -536,6 +622,7 @@ export class BookRig {
       );
     this.coverMesh.setBoardVisibility(!hasSoftcoverFrontCurl, !hasSoftcoverBackCurl);
 
+    this.stackMesh.setOpenFactor(openFactor);
     this.coverMesh.updateKinematics(openFactor, closedSide, heights.blockThickness);
     this.stackMesh.setTopPageTextures(this.getTexture(leftPage), this.getTexture(rightPage));
   }

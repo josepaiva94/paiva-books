@@ -32,6 +32,26 @@ export function getFallbackPageTexture(): THREE.DataTexture {
   return fallbackWhiteTexture;
 }
 
+export function createSheetUnitGeometry(
+  segX = 24,
+  segZ = 8,
+  flipWinding = false,
+): THREE.PlaneGeometry {
+  const geom = new THREE.PlaneGeometry(1, 1, segX, segZ);
+  geom.rotateX(-Math.PI / 2);
+  geom.translate(0.5, 0, 0);
+  if (flipWinding && geom.index) {
+    const arr = geom.index.array as Uint16Array | Uint32Array;
+    for (let i = 0; i < arr.length; i += 3) {
+      const tmp = arr[i + 1]!;
+      arr[i + 1] = arr[i + 2]!;
+      arr[i + 2] = tmp;
+    }
+    geom.index.needsUpdate = true;
+  }
+  return geom;
+}
+
 export function createPageCurlUniforms(
   pageWidth: number,
   pageHeight: number,
@@ -106,10 +126,13 @@ vec3 paivaEvaluateCurl(float u, float v) {
   float yr = xc * sinR + yc * cosR + yGutter * abs(cosR);
 
   float sag = (1.0 - clamp(uStiffness, 0.0, 1.0)) * uGravitySag * uc * uc * sinR;
-  float yBase = mix(uStackRightY, uStackLeftY, rho / 3.14159265);
-  float minStackY = min(uStackLeftY, uStackRightY);
+  float startY = uSideSign > 0.0 ? uStackRightY : uStackLeftY;
+  float endY = uSideSign > 0.0 ? uStackLeftY : uStackRightY;
+  float t = rho / 3.14159265;
+  float yBase = mix(startY, endY, t) + 0.5 * abs(startY - endY) * sin(3.14159265 * t);
+  float yLocal = max(0.0, yr - sag);
 
-  return vec3(uSideSign * xr, max(minStackY, yr + yBase - sag), zc);
+  return vec3(uSideSign * xr, yBase + yLocal, zc);
 }
 `;
 
@@ -124,7 +147,7 @@ export function createPageCurlMaterial(
     side: THREE.DoubleSide,
   });
 
-  material.customProgramCacheKey = () => 'paiva-page-curl-standard-v1';
+  material.customProgramCacheKey = () => 'paiva-page-curl-standard-v2';
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -143,6 +166,9 @@ export function createPageCurlMaterial(
         vec3 pv0 = paivaEvaluateCurl(baseU, max(0.0, baseV - eps));
         vec3 pv1 = paivaEvaluateCurl(baseU, min(1.0, baseV + eps));
         vec3 objectNormal = normalize(cross(pu1 - pu0, pv1 - pv0));
+        if (uSideSign < 0.0) {
+          objectNormal = -objectNormal;
+        }
         if (length(objectNormal) < 0.0001) {
           objectNormal = vec3(0.0, 1.0, 0.0);
         }
@@ -176,7 +202,7 @@ export function createPageCurlMaterial(
         '#include <map_fragment>',
         /* glsl */ `
         #include <map_fragment>
-        bool isRecto = uSideSign > 0.0 ? gl_FrontFacing : !gl_FrontFacing;
+        bool isRecto = gl_FrontFacing;
         vec2 sampleUv = vCurlUv;
         vec4 pageTexel;
         if (uSideSign > 0.0) {
@@ -206,7 +232,7 @@ export function createPageCurlDepthMaterial(
     side: THREE.DoubleSide,
   });
 
-  depthMaterial.customProgramCacheKey = () => 'paiva-page-curl-depth-v1';
+  depthMaterial.customProgramCacheKey = () => 'paiva-page-curl-depth-v2';
 
   depthMaterial.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);

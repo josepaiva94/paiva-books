@@ -90,15 +90,60 @@ describe('curlMath', () => {
     }
   });
 
-  it('evaluates unit-length normals pointing +Y on flat resting pages', () => {
+  it('evaluates unit-length normals pointing +Y on flat resting pages for both sideSigns', () => {
     const drag = computeCurlFromDrag(0, 0, 0.5, BASE_PARAMS.pageHeight);
-    const n = evaluatePageNormal(0.5, 0.5, {
-      ...BASE_PARAMS,
-      ...drag,
-      gutterHeight: 0,
-    });
-    expect(Math.hypot(n.x, n.y, n.z)).toBeCloseTo(1, 5);
-    expect(n.y).toBeCloseTo(1, 4);
+    for (const sideSign of [1, -1] as const) {
+      const n = evaluatePageNormal(0.5, 0.5, {
+        ...BASE_PARAMS,
+        ...drag,
+        sideSign,
+        gutterHeight: 0,
+      });
+      expect(Math.hypot(n.x, n.y, n.z)).toBeCloseTo(1, 5);
+      expect(n.y).toBeCloseTo(1, 4);
+    }
+  });
+
+  it('inflects coneAngle across PI/2 and keeps all sheet points above source/target stacks', () => {
+    const stackPairs: Array<[number, number]> = [
+      [0.09, 0.01],
+      [0.01, 0.09],
+    ];
+    for (const [stackLeftY, stackRightY] of stackPairs) {
+      for (const sideSign of [1, -1] as const) {
+        const startY = sideSign > 0 ? stackRightY : stackLeftY;
+        const endY = sideSign > 0 ? stackLeftY : stackRightY;
+        for (const bias of [-1, -0.5, 0, 0.5, 1]) {
+          for (let step = 0; step <= 20; step++) {
+            const p = step / 20;
+            const drag = computeCurlFromDrag(p, bias, 0.45, BASE_PARAMS.pageHeight, 0, 1);
+            if (p > 0.01 && p < 0.49) {
+              expect(drag.coneAngle).toBeLessThan(Math.PI / 2);
+            } else if (p > 0.51 && p < 0.99) {
+              expect(drag.coneAngle).toBeGreaterThan(Math.PI / 2);
+            }
+
+            for (const u of [0, 0.25, 0.5, 0.75, 1]) {
+              for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+                const pt = evaluatePageCurl(u, v, {
+                  ...BASE_PARAMS,
+                  ...drag,
+                  sideSign,
+                  stackLeftY,
+                  stackRightY,
+                });
+                if (p <= 0.5) {
+                  expect(pt.y).toBeGreaterThanOrEqual(startY - 1e-6);
+                }
+                if (p >= 0.5) {
+                  expect(pt.y).toBeGreaterThanOrEqual(endY - 1e-6);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
   });
 
   it('converges spring-damper smoothly toward target and respects flick velocity', () => {

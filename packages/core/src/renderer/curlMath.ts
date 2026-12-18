@@ -97,12 +97,15 @@ export function evaluatePageCurl(u: number, v: number, params: CurlParams): Vec3
     uClamped *
     sinR;
 
-  const yBase = lerp(params.stackRightY, params.stackLeftY, rho / Math.PI);
-  const minStackY = Math.min(params.stackLeftY, params.stackRightY);
+  const startY = params.sideSign > 0 ? params.stackRightY : params.stackLeftY;
+  const endY = params.sideSign > 0 ? params.stackLeftY : params.stackRightY;
+  const t = rho / Math.PI;
+  const yBase = lerp(startY, endY, t) + 0.5 * Math.abs(startY - endY) * Math.sin(Math.PI * t);
+  const yLocal = Math.max(0, yr - sag);
 
   return {
     x: params.sideSign * xr,
-    y: Math.max(minStackY, yr + yBase - sag),
+    y: yBase + yLocal,
     z: zc,
   };
 }
@@ -155,24 +158,31 @@ export function computeCurlFromDrag(
   stiffness: number,
   pageHeight: number,
   settlePulse = 0,
+  pageWidth = 1,
 ): DragCurlState {
   const p = clamp(progress, 0, 1);
   const bias = clamp(verticalBias, -1, 1);
   const stiff = clamp(stiffness, 0, 1);
 
   const invApexMin = 1 / (25 * pageHeight);
-  const invApexMax = 1 / (0.72 * pageHeight);
+  const invApexMax = 1 / (0.95 * pageHeight);
   const absInv = lerp(invApexMin, invApexMax, Math.abs(bias));
   const absApex = 1 / absInv;
   const apexZ = (bias >= 0 ? -1 : 1) * absApex;
 
-  const bell = Math.pow(Math.sin(Math.PI * p), 0.85);
-  const curlIntensity = clamp(bell * (1 - 0.55 * stiff) + settlePulse, 0, 1);
+  const rawPhase = Math.sin(2 * Math.PI * p);
+  const phaseSign = rawPhase >= 0 ? 1 : -1;
+  const baseStrength = Math.pow(Math.abs(rawPhase), 0.75) * (1 - 0.5 * stiff);
+  const curlIntensity = clamp(baseStrength + Math.abs(settlePulse), 0, 1);
 
-  const rMid = absApex;
-  const rMin = 0.22 * pageHeight;
-  const rTarget = lerp(rMid, rMin, curlIntensity);
-  const coneAngle = Math.asin(clamp(rTarget / rMid, 0.008, 1));
+  const minDz = Math.max(0.25 * pageHeight, absApex - 0.5 * pageHeight);
+  const betaMax = Math.atan2(pageWidth, minDz);
+  const targetMaxAlpha = Math.max(betaMax + 0.95, 1.45);
+  const currentAlpha = lerp(betaMax, targetMaxAlpha, curlIntensity);
+  const sinT =
+    currentAlpha > 1e-4 ? clamp(betaMax / currentAlpha, 0.015, 1) : 1;
+  const delta = Math.acos(sinT);
+  const coneAngle = Math.PI / 2 - phaseSign * delta;
 
   return {
     spineRotation: p * Math.PI,

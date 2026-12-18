@@ -11,6 +11,7 @@ import {
   createPageCurlDepthMaterial,
   createPageCurlMaterial,
   createPageCurlUniforms,
+  createSheetUnitGeometry,
   getFallbackPageTexture,
   type PageCurlUniforms,
 } from './shaders/pageCurl.glsl';
@@ -37,39 +38,44 @@ export interface ActiveTurnPayload {
   onComplete?: (completed: boolean) => void;
 }
 
-function createSheetGeometry(): THREE.PlaneGeometry {
-  const geom = new THREE.PlaneGeometry(1, 1, 48, 32);
-  geom.rotateX(-Math.PI / 2);
-  geom.translate(0.5, 0, 0);
-  return geom;
-}
-
 export class TurningSheet {
   readonly mesh: THREE.Mesh;
   readonly uniforms: PageCurlUniforms;
+  private readonly rightGeometry: THREE.PlaneGeometry;
+  private readonly leftGeometry: THREE.PlaneGeometry;
   private readonly material: THREE.MeshStandardMaterial;
   private readonly depthMaterial: THREE.MeshDepthMaterial;
 
   constructor(
-    sharedGeometry: THREE.PlaneGeometry,
+    rightGeometry: THREE.PlaneGeometry,
+    leftGeometry: THREE.PlaneGeometry,
     pageWidth: number,
     pageHeight: number,
     paperOptions?: PaperMaterialOptions,
   ) {
+    this.rightGeometry = rightGeometry;
+    this.leftGeometry = leftGeometry;
     this.uniforms = createPageCurlUniforms(pageWidth, pageHeight);
     this.material = createPageCurlMaterial(this.uniforms, {
       roughness: paperOptions?.roughness ?? 0.82,
     });
     this.depthMaterial = createPageCurlDepthMaterial(this.uniforms);
 
-    this.mesh = new THREE.Mesh(sharedGeometry, this.material);
+    this.mesh = new THREE.Mesh(this.rightGeometry, this.material);
     this.mesh.customDepthMaterial = this.depthMaterial;
     this.mesh.castShadow = true;
-    this.mesh.receiveShadow = true;
+    this.mesh.receiveShadow = false;
     this.mesh.visible = false;
     this.mesh.frustumCulled = false;
 
     this.applyPaperOptions(paperOptions);
+  }
+
+  setGeometryForSide(sideSign: 1 | -1): void {
+    const next = sideSign >= 0 ? this.rightGeometry : this.leftGeometry;
+    if (this.mesh.geometry !== next) {
+      this.mesh.geometry = next;
+    }
   }
 
   setDimensions(pageWidth: number, pageHeight: number): void {
@@ -114,6 +120,8 @@ export class TurningSheet {
     elevationOffset: number,
     settlePulse: number,
   ): number {
+    this.setGeometryForSide(sideSign);
+    const pageWidth = this.uniforms.uPageWidth.value;
     const pageHeight = this.uniforms.uPageHeight.value;
     const curl = computeCurlFromDrag(
       progress,
@@ -121,6 +129,7 @@ export class TurningSheet {
       stiffness,
       pageHeight,
       settlePulse,
+      pageWidth,
     );
 
     this.uniforms.uSpineRotation.value = curl.spineRotation;
@@ -144,7 +153,8 @@ export class TurningSheet {
 export class TurningSheetPool {
   readonly group = new THREE.Group();
 
-  private readonly sharedGeometry: THREE.PlaneGeometry;
+  private readonly rightGeometry: THREE.PlaneGeometry;
+  private readonly leftGeometry: THREE.PlaneGeometry;
   private readonly sheets: TurningSheet[] = [];
   private readonly activeTurns: ActiveTurnPayload[] = [];
   private nextTurnId = 1;
@@ -162,12 +172,14 @@ export class TurningSheetPool {
     this.pageWidth = pageWidth;
     this.pageHeight = pageHeight;
     this.physics = this.resolvePhysics(physics);
-    this.sharedGeometry = createSheetGeometry();
+    this.rightGeometry = createSheetUnitGeometry(48, 32, false);
+    this.leftGeometry = createSheetUnitGeometry(48, 32, true);
 
     const poolSize = Math.max(1, Math.min(8, this.physics.maxConcurrentFlips));
     for (let i = 0; i < poolSize; i++) {
       const sheet = new TurningSheet(
-        this.sharedGeometry,
+        this.rightGeometry,
+        this.leftGeometry,
         pageWidth,
         pageHeight,
         paperOptions,
@@ -257,7 +269,8 @@ export class TurningSheetPool {
     const progress = params.initialProgress ?? 0;
     const renderMesh = params.renderMesh ?? true;
     sheet.setTextures(params.frontTex, params.backTex);
-    sheet.mesh.visible = renderMesh && (params.delaySeconds ?? 0) <= 0;
+    // Keep mesh hidden until syncVisuals initializes frame-0 uniforms cleanly
+    sheet.mesh.visible = false;
 
     const payload: ActiveTurnPayload = {
       id: this.nextTurnId++,
@@ -314,6 +327,23 @@ export class TurningSheetPool {
     return commit;
   }
 
+  reverseTurn(turnId: number, targetProgress: 0 | 1): boolean {
+    const turn = this.activeTurns.find((t) => t.id === turnId);
+    if (!turn) return false;
+    turn.mode = 'spring';
+    turn.targetProgress = targetProgress;
+    return true;
+  }
+
+  completeAllImmediately(): void {
+    while (this.activeTurns.length > 0) {
+      const turn = this.activeTurns.shift();
+      if (!turn) continue;
+      turn.sheet.mesh.visible = false;
+      turn.onComplete?.(turn.targetProgress === 1);
+    }
+  }
+
   cancelAll(): void {
     while (this.activeTurns.length > 0) {
       const turn = this.activeTurns.pop();
@@ -329,20 +359,23 @@ export class TurningSheetPool {
     }
   }
 
-  update(dt: number, stackLeftY: number, stackRightY: number): void {
+  stepPhysics(dt: number): void {
     const safeDt = Math.min(Math.max(dt, 0), 1 / 30);
 
-    for (let i = this.activeTurns.length - 1; i >= 0; i--) {
+    for (let i = 0; i < this.activeTurns.length; ) {
       const turn = this.activeTurns[i];
-      if (!turn) continue;
+      if (!turn) {
+        i++;
+        continue;
+      }
 
       if (turn.delayRemaining > 0) {
         turn.delayRemaining = Math.max(0, turn.delayRemaining - safeDt);
-        turn.sheet.mesh.visible = turn.renderMesh && turn.delayRemaining === 0;
-        if (turn.delayRemaining > 0) continue;
+        if (turn.delayRemaining > 0) {
+          i++;
+          continue;
+        }
       }
-
-      turn.sheet.mesh.visible = turn.renderMesh;
 
       let finished = false;
       if (turn.mode === 'spring') {
@@ -371,26 +404,14 @@ export class TurningSheetPool {
       }
 
       const clampedProgress = Math.min(1, Math.max(0, turn.spring.position));
-      const elevationOffset = 0.0022 + 0.0015 * i;
-      const curlAngle = turn.renderMesh
-        ? turn.sheet.applyCurl(
-            clampedProgress,
-            turn.verticalBias,
-            this.physics.paperStiffness,
-            this.physics.gravitySag,
-            turn.sideSign,
-            stackLeftY,
-            stackRightY,
-            elevationOffset,
-            turn.settlePulse,
-          )
-        : computeCurlFromDrag(
-            clampedProgress,
-            turn.verticalBias,
-            this.physics.paperStiffness,
-            this.pageHeight,
-            turn.settlePulse,
-          ).spineRotation;
+      const curlAngle = computeCurlFromDrag(
+        clampedProgress,
+        turn.verticalBias,
+        this.physics.paperStiffness,
+        this.pageHeight,
+        turn.settlePulse,
+        this.pageWidth,
+      ).spineRotation;
 
       turn.onProgress?.(clampedProgress, curlAngle, turn.spring.velocity);
 
@@ -398,8 +419,47 @@ export class TurningSheetPool {
         this.activeTurns.splice(i, 1);
         turn.sheet.mesh.visible = false;
         turn.onComplete?.(turn.targetProgress === 1);
+      } else {
+        i++;
       }
     }
+  }
+
+  syncVisuals(stackLeftY: number, stackRightY: number): void {
+    const visibleTurns: ActiveTurnPayload[] = [];
+    for (const turn of this.activeTurns) {
+      if (!turn.renderMesh || turn.delayRemaining > 0) {
+        turn.sheet.mesh.visible = false;
+      } else {
+        visibleTurns.push(turn);
+      }
+    }
+
+    const visCount = visibleTurns.length;
+    for (let visIdx = 0; visIdx < visCount; visIdx++) {
+      const turn = visibleTurns[visIdx]!;
+      turn.sheet.mesh.visible = true;
+      const clampedProgress = Math.min(1, Math.max(0, turn.spring.position));
+      const layerOrder =
+        (visCount - 1 - visIdx) * (1 - clampedProgress) + visIdx * clampedProgress;
+      const elevationOffset = 0.0025 + layerOrder * 0.0025;
+      turn.sheet.applyCurl(
+        clampedProgress,
+        turn.verticalBias,
+        this.physics.paperStiffness,
+        this.physics.gravitySag,
+        turn.sideSign,
+        stackLeftY,
+        stackRightY,
+        elevationOffset,
+        turn.settlePulse,
+      );
+    }
+  }
+
+  update(dt: number, stackLeftY: number, stackRightY: number): void {
+    this.stepPhysics(dt);
+    this.syncVisuals(stackLeftY, stackRightY);
   }
 
   dispose(): void {
@@ -407,6 +467,7 @@ export class TurningSheetPool {
     for (const sheet of this.sheets) {
       sheet.dispose();
     }
-    this.sharedGeometry.dispose();
+    this.rightGeometry.dispose();
+    this.leftGeometry.dispose();
   }
 }

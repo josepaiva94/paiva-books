@@ -10,6 +10,11 @@ import {
 
 const CLOSED_BOARD_CLEARANCE = 0.0015;
 
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
 function createCoverBoardGeometry(): THREE.BoxGeometry {
   const geom = new THREE.BoxGeometry(1, 1, 1);
   const normal = geom.attributes.normal as THREE.BufferAttribute;
@@ -282,31 +287,6 @@ export class CoverMesh {
     // so hingeY needs 2 * boardThickness + totalBlockThickness + clearance to clear the paper stack.
     const closedTotalHeight =
       this.boardThickness * 2 + totalBlockThickness + CLOSED_BOARD_CLEARANCE;
-
-    if (closedSide === 'front') {
-      // Front board closes over stack onto the back board's side
-      const hingeY = (1 - f) * closedTotalHeight;
-      const angle = (1 - f) * (isRtl ? Math.PI : -Math.PI);
-      this.frontPivot.position.set(0, hingeY, 0);
-      this.frontPivot.rotation.set(0, 0, angle);
-      this.backPivot.position.set(0, 0, 0);
-      this.backPivot.rotation.set(0, 0, 0);
-    } else if (closedSide === 'back') {
-      // Back board closes over stack onto the front board's side
-      const hingeY = (1 - f) * closedTotalHeight;
-      const angle = (1 - f) * (isRtl ? -Math.PI : Math.PI);
-      this.backPivot.position.set(0, hingeY, 0);
-      this.backPivot.rotation.set(0, 0, angle);
-      this.frontPivot.position.set(0, 0, 0);
-      this.frontPivot.rotation.set(0, 0, 0);
-    } else {
-      this.frontPivot.position.set(0, 0, 0);
-      this.frontPivot.rotation.set(0, 0, 0);
-      this.backPivot.position.set(0, 0, 0);
-      this.backPivot.rotation.set(0, 0, 0);
-    }
-
-    // Position and orient spine cleanly between open flat and closed vertical bridge
     const closedSign =
       closedSide === 'front'
         ? isRtl
@@ -317,6 +297,30 @@ export class CoverMesh {
             ? -1
             : 1
           : 0;
+    const dropT = smoothstep(0.35, 1.0, f);
+    const hingeY = (1 - dropT) * closedTotalHeight;
+    const hingeX = closedSign * this.boardThickness * Math.sin(f * Math.PI);
+
+    if (closedSide === 'front') {
+      // Front board closes over stack onto the back board's side
+      const angle = (1 - f) * (isRtl ? Math.PI : -Math.PI);
+      this.frontPivot.position.set(hingeX, hingeY, 0);
+      this.frontPivot.rotation.set(0, 0, angle);
+      this.backPivot.position.set(0, 0, 0);
+      this.backPivot.rotation.set(0, 0, 0);
+    } else if (closedSide === 'back') {
+      // Back board closes over stack onto the front board's side
+      const angle = (1 - f) * (isRtl ? -Math.PI : Math.PI);
+      this.backPivot.position.set(hingeX, hingeY, 0);
+      this.backPivot.rotation.set(0, 0, angle);
+      this.frontPivot.position.set(0, 0, 0);
+      this.frontPivot.rotation.set(0, 0, 0);
+    } else {
+      this.frontPivot.position.set(0, 0, 0);
+      this.frontPivot.rotation.set(0, 0, 0);
+      this.backPivot.position.set(0, 0, 0);
+      this.backPivot.rotation.set(0, 0, 0);
+    }
 
     if (this.spineRounded) {
       const closedSpineDepth = Math.max(this.boardThickness * 1.6, closedTotalHeight * 0.42);

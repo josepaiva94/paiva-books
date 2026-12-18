@@ -135,10 +135,13 @@ export class HtmlPageSource implements PageSource {
         wrapper.setAttribute('data-pb-html-overlay-page', String(index));
 
         const resolved = this.resolvePageNode(index, entry);
-        const clone = resolved.element.cloneNode(true) as HTMLElement;
-        clone.style.width = '100%';
-        clone.style.height = '100%';
-        wrapper.appendChild(clone);
+        const node =
+          typeof entry !== 'string' && typeof entry !== 'function'
+            ? (resolved.element.cloneNode(true) as HTMLElement)
+            : resolved.element;
+        node.style.width = '100%';
+        node.style.height = '100%';
+        wrapper.appendChild(node);
 
         host.appendChild(wrapper);
         return () => {

@@ -206,4 +206,105 @@ describe('CoverMesh & BookRig kinematics', () => {
 
     rig.dispose();
   });
+
+  it('prevents hardcover opening hinge from dipping into the page stack and flips leftTopPage winding', () => {
+    for (const direction of ['ltr', 'rtl'] as const) {
+      const cover = new CoverMesh(pageWidth, pageHeight, { binding: 'hardcover' });
+      cover.setDirection(direction);
+      const boardThickness = cover.getBoardThickness();
+
+      const stack = new PageStackMesh(
+        pageWidth,
+        pageHeight,
+        undefined,
+        undefined,
+        boardThickness,
+      );
+      const rightSide = direction === 'ltr';
+      stack.updateStacks(
+        rightSide ? 0 : blockThickness,
+        rightSide ? blockThickness : 0,
+        rightSide ? 0 : 20,
+        rightSide ? 20 : 0,
+        false,
+        false,
+      );
+      const stackBlock = stack.group.getObjectByName(
+        rightSide ? 'rightBlock' : 'leftBlock',
+      )!;
+      const stackBox = worldBox(stack.group, stackBlock);
+      const frontBoard = cover.group.getObjectByName('frontBoard')!;
+
+      for (const f of [0, 0.05, 0.15, 0.35, 0.5]) {
+        cover.updateKinematics(f, 'front', blockThickness);
+        const frontBox = worldBox(cover.group, frontBoard);
+        if (f <= 0.35) {
+          // Spine corner x stays clear of stack block interior when f > 0, and board min.y clears stack at rest
+          const overlapsX = frontBox.min.x < stackBox.max.x && frontBox.max.x > stackBox.min.x;
+          if (f === 0) {
+            expect(frontBox.min.y).toBeGreaterThanOrEqual(stackBox.max.y + 0.001);
+          } else if (overlapsX) {
+            expect(frontBox.min.y).toBeGreaterThanOrEqual(stackBox.max.y - 0.001);
+          }
+        } else {
+          // Once past 90 degrees (f >= 0.5), board stays strictly on outer destination side
+          if (direction === 'ltr') {
+            expect(frontBox.max.x).toBeLessThanOrEqual(stackBox.min.x + 1e-4);
+          } else {
+            expect(frontBox.min.x).toBeGreaterThanOrEqual(stackBox.max.x - 1e-4);
+          }
+        }
+      }
+
+      const leftTop = stack.group.getObjectByName('leftTopPage') as THREE.Mesh;
+      const rightTop = stack.group.getObjectByName('rightTopPage') as THREE.Mesh;
+      const leftIdx = leftTop.geometry.getIndex()!;
+      const rightIdx = rightTop.geometry.getIndex()!;
+      expect(leftIdx.getX(1)).toBe(rightIdx.getX(2));
+      expect(leftIdx.getX(2)).toBe(rightIdx.getX(1));
+
+      cover.dispose();
+      stack.dispose();
+    }
+  });
+
+  it('queues rapid multi-flips sequentially and supports smooth mid-turn reversal', () => {
+    const state = new BookStateModel({ pageCount: 10, showCover: true, mode: 'double' });
+    const rig = new BookRig(state, 1 / 1.4, { binding: 'hardcover' });
+
+    rig.jumpToSpread(1, false);
+    expect(rig.getTargetSpreadIndex()).toBe(1);
+
+    // Rapid forward double-click: 1 -> 2 then immediately 2 -> 3
+    rig.jumpToSpread(2, true);
+    rig.update(0.05);
+    rig.jumpToSpread(3, true);
+    expect(rig.getTargetSpreadIndex()).toBe(3);
+
+    for (let i = 0; i < 180; i++) rig.update(1 / 60);
+    expect(state.getSpreadInfo().spreadIndex).toBe(3);
+
+    // Mid-flip reversal: start 3 -> 4, reverse back to 3 mid-flight without spawning duplicate sheets
+    rig.jumpToSpread(4, true);
+    rig.update(0.06);
+    rig.jumpToSpread(3, true);
+    expect(rig.getTargetSpreadIndex()).toBe(3);
+
+    const getVisibleSheets = (): number => {
+      let count = 0;
+      rig.group.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.customDepthMaterial !== undefined && obj.visible) {
+          count += 1;
+        }
+      });
+      return count;
+    };
+    rig.update(0.016);
+    expect(getVisibleSheets()).toBe(1);
+
+    for (let i = 0; i < 180; i++) rig.update(1 / 60);
+    expect(state.getSpreadInfo().spreadIndex).toBe(3);
+
+    rig.dispose();
+  });
 });

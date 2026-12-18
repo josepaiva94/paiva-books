@@ -3,23 +3,18 @@ import type { PageEdgeOptions, PaperMaterialOptions } from '../types/materials';
 import {
   createPageCurlMaterial,
   createPageCurlUniforms,
+  createSheetUnitGeometry,
   getFallbackPageTexture,
   type PageCurlUniforms,
 } from './shaders/pageCurl.glsl';
 import { createPageEdgeMaterial, type PageEdgeMaterialHandle } from './shaders/pageEdge.glsl';
 
-function createSheetUnitGeometry(segX = 24, segZ = 8): THREE.PlaneGeometry {
-  const geom = new THREE.PlaneGeometry(1, 1, segX, segZ);
-  geom.rotateX(-Math.PI / 2);
-  geom.translate(0.5, 0, 0);
-  return geom;
-}
-
 export class PageStackMesh {
   readonly group = new THREE.Group();
 
   private readonly blockGeometry: THREE.BoxGeometry;
-  private readonly topPageGeometry: THREE.PlaneGeometry;
+  private readonly leftTopGeometry: THREE.PlaneGeometry;
+  private readonly rightTopGeometry: THREE.PlaneGeometry;
   private readonly leftBlock: THREE.Mesh;
   private readonly rightBlock: THREE.Mesh;
   private readonly leftTopPage: THREE.Mesh;
@@ -52,7 +47,8 @@ export class PageStackMesh {
     this.boardThickness = boardThickness;
 
     this.blockGeometry = new THREE.BoxGeometry(1, 1, 1);
-    this.topPageGeometry = createSheetUnitGeometry(24, 4);
+    this.leftTopGeometry = createSheetUnitGeometry(24, 4, true);
+    this.rightTopGeometry = createSheetUnitGeometry(24, 4, false);
 
     this.leftEdgeHandle = createPageEdgeMaterial(edgeOptions, 24);
     this.rightEdgeHandle = createPageEdgeMaterial(edgeOptions, 24);
@@ -110,11 +106,11 @@ export class PageStackMesh {
     this.rightTopMaterial.polygonOffsetFactor = -1;
     this.rightTopMaterial.polygonOffsetUnits = -1;
 
-    this.leftTopPage = new THREE.Mesh(this.topPageGeometry, this.leftTopMaterial);
+    this.leftTopPage = new THREE.Mesh(this.leftTopGeometry, this.leftTopMaterial);
     this.leftTopPage.name = 'leftTopPage';
     this.leftTopPage.receiveShadow = true;
 
-    this.rightTopPage = new THREE.Mesh(this.topPageGeometry, this.rightTopMaterial);
+    this.rightTopPage = new THREE.Mesh(this.rightTopGeometry, this.rightTopMaterial);
     this.rightTopPage.name = 'rightTopPage';
     this.rightTopPage.receiveShadow = true;
 
@@ -172,6 +168,12 @@ export class PageStackMesh {
     const fallback = getFallbackPageTexture();
     this.leftTopUniforms.uMapFront.value = leftTex ?? fallback;
     this.rightTopUniforms.uMapFront.value = rightTex ?? fallback;
+  }
+
+  setOpenFactor(openFactor: number): void {
+    const h = 0.015 * Math.min(1, Math.max(0, openFactor * 1.4));
+    this.leftTopUniforms.uGutterHeight.value = h;
+    this.rightTopUniforms.uGutterHeight.value = h;
   }
 
   applyPaperOptions(paperOptions?: PaperMaterialOptions): void {
@@ -244,7 +246,8 @@ export class PageStackMesh {
 
   dispose(): void {
     this.blockGeometry.dispose();
-    this.topPageGeometry.dispose();
+    this.leftTopGeometry.dispose();
+    this.rightTopGeometry.dispose();
     this.leftEdgeHandle.material.dispose();
     this.rightEdgeHandle.material.dispose();
     this.innerBlockMaterial.dispose();
