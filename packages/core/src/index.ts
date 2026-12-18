@@ -1,6 +1,11 @@
 export { PaivaBook } from './engine/PaivaBook';
 export { BookStateModel, type BookStateConfig, type SpreadInfo, type SheetDistribution } from './engine/BookState';
 export { EventBus } from './engine/EventBus';
+export { PluginManager } from './engine/PluginManager';
+export { TextureCache, type TextureCacheEntry, isAbortError } from './engine/TextureCache';
+export { AudioController } from './audio/AudioController';
+export { WatermarkCompositor, ensureWritableCanvas } from './branding/WatermarkCompositor';
+export { ContentGuard } from './branding/ContentGuard';
 export {
   LIGHTING_PRESETS,
   THEME_PRESETS,

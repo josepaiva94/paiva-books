@@ -97,6 +97,49 @@ describe('PaivaBook engine lifecycle', () => {
     book.destroy();
   });
 
+  it('runs plugin render pipeline, sound updates, and branding updates safely', async () => {
+    const container = document.createElement('div');
+    Object.defineProperty(container, 'clientWidth', { value: 1024 });
+    Object.defineProperty(container, 'clientHeight', { value: 768 });
+
+    const source = createMockSource(4);
+    const beforeSpy = vi.fn((ctx) => {
+      if (ctx.pageIndex === 1) ctx.cancel = true;
+    });
+    const pageChangeSpy = vi.fn();
+
+    const book = new PaivaBook(container, {
+      source,
+      showCover: true,
+      plugins: [
+        {
+          name: 'drm-test',
+          onBeforePageRender: beforeSpy,
+          onPageChange: pageChangeSpy,
+        },
+      ],
+    });
+
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(beforeSpy).toHaveBeenCalled();
+    book.setSound({ muted: true, volume: 0.35 });
+    expect(book.getState().soundEnabled).toBe(false);
+    expect(book.getState().volume).toBe(0.35);
+
+    book.setBranding({
+      protection: { disableContextMenu: true, disableTextSelection: true },
+      watermark: { enabled: true, content: 'Confidential' },
+    });
+    expect(container.style.userSelect).toBe('none');
+
+    await book.next();
+    expect(pageChangeSpy).toHaveBeenCalledTimes(1);
+
+    book.destroy();
+    expect(container.style.userSelect).toBe('');
+  });
+
   it('exposes createPlaceholderSource returning valid dimensions', () => {
     const placeholder = createPlaceholderSource({ pageCount: 10, aspectRatio: 0.7 });
     expect(placeholder.getPageCount()).toBe(10);

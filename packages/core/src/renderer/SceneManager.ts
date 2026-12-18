@@ -11,6 +11,7 @@ export interface SceneManagerOptions {
   resolvedTheme: ResolvedPaivaBookTheme;
   maxPixelRatio?: number;
   onWebGLError?: (error: Error) => void;
+  onAfterFrame?: (width: number, height: number) => void;
 }
 
 export class SceneManager {
@@ -22,6 +23,7 @@ export class SceneManager {
   private readonly bookRig: BookRig;
   private readonly cameraRig: CameraRig;
   private readonly maxPixelRatio: number;
+  private readonly onAfterFrame?: (width: number, height: number) => void;
 
   private renderer: THREE.WebGLRenderer | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -58,6 +60,7 @@ export class SceneManager {
     this.bookRig = options.bookRig;
     this.cameraRig = options.cameraRig;
     this.maxPixelRatio = Math.min(2, Math.max(1, options.maxPixelRatio ?? 2));
+    this.onAfterFrame = options.onAfterFrame;
 
     this.scene = new THREE.Scene();
     this.lightingRig = new LightingRig(options.resolvedTheme);
@@ -188,6 +191,10 @@ export class SceneManager {
       this.bookRig.update(dt);
       this.cameraRig.update(dt, this.bookRig.getFramingMetrics(), false);
       this.renderer?.render(this.scene, this.cameraRig.camera);
+      this.onAfterFrame?.(
+        this.container.clientWidth || 800,
+        this.container.clientHeight || 600,
+      );
 
       this.rafId = requestAnimationFrame(tick);
     };

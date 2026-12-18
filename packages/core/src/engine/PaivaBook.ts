@@ -1,9 +1,15 @@
-import * as THREE from 'three';
 import { mergeLocale } from '../branding/localeDefaults';
+import { ContentGuard } from '../branding/ContentGuard';
 import { resolveTheme } from '../branding/themeDefaults';
+import {
+  WatermarkCompositor,
+  ensureWritableCanvas,
+} from '../branding/WatermarkCompositor';
+import { AudioController } from '../audio/AudioController';
 import { PointerDragController } from '../input/PointerDragController';
 import { BookRig } from '../renderer/BookRig';
 import { CameraRig } from '../renderer/CameraRig';
+import { RestingOverlayManager } from '../renderer/RestingOverlayManager';
 import { SceneManager } from '../renderer/SceneManager';
 import type { PaivaBookBranding } from '../types/branding';
 import type {
@@ -19,28 +25,28 @@ import type {
   SoundOptions,
 } from '../types/options';
 import type { PaivaBookPlugin } from '../types/plugin';
+import type { PageRenderQuality, PageRenderResult } from '../types/source';
 import type { PaivaBookTheme, ResolvedPaivaBookTheme } from '../types/theme';
 import { BookStateModel, type SpreadInfo } from './BookState';
 import { EventBus } from './EventBus';
-
-interface LoadedPageTexture {
-  texture: THREE.Texture;
-  release?: () => void;
-}
+import { PluginManager } from './PluginManager';
+import { TextureCache, isAbortError } from './TextureCache';
 
 export class PaivaBook implements PaivaBookInstance {
   private readonly container: HTMLElement;
   private readonly options: PaivaBookOptions;
   private readonly bus = new EventBus<PaivaBookEvents>();
   private readonly stateModel: BookStateModel;
+  private readonly pluginManager = new PluginManager();
+  private readonly textureCache: TextureCache;
+  private readonly watermarkCompositor: WatermarkCompositor;
+  private readonly contentGuard: ContentGuard | null = null;
+  private readonly audioController: AudioController | null = null;
+  private readonly restingOverlayManager: RestingOverlayManager | null = null;
   private readonly cameraRig: CameraRig;
   private readonly bookRig: BookRig;
   private readonly sceneManager: SceneManager | null = null;
   private readonly dragController: PointerDragController | null = null;
-
-  private readonly plugins = new Map<string, PaivaBookPlugin>();
-  private readonly pageTextures = new Map<number, LoadedPageTexture>();
-  private readonly inFlightPages = new Set<number>();
 
   private state: PaivaBookState;
   private requestedMode: BookViewMode;
@@ -62,6 +68,8 @@ export class PaivaBook implements PaivaBookInstance {
     this.resolvedTheme = resolveTheme(options.theme, this.detectPrefersDark());
     this.branding = { ...(options.branding ?? {}) };
     this.locale = mergeLocale(options.locale);
+    this.textureCache = new TextureCache(options.textureCacheSize ?? 8);
+    this.watermarkCompositor = new WatermarkCompositor(this.branding.watermark);
 
     this.requestedMode = options.interaction?.mode ?? 'auto';
     const resolvedMode = this.resolveMode(this.requestedMode);
@@ -84,7 +92,7 @@ export class PaivaBook implements PaivaBookInstance {
       zoom: 1,
       panX: 0,
       panY: 0,
-      soundEnabled: options.sound?.enabled ?? true,
+      soundEnabled: (options.sound?.enabled ?? true) && !(options.sound?.muted ?? false),
       volume: options.sound?.volume ?? 0.65,
       isFlipping: false,
     };
@@ -107,20 +115,25 @@ export class PaivaBook implements PaivaBookInstance {
       {
         onFlipStart: (payload) => {
           this.state = { ...this.state, isFlipping: true };
+          this.restingOverlayManager?.setVisible(false);
+          this.triggerFlipStartAudio(payload);
           this.bus.emit('flipStart', payload);
-          for (const plugin of this.plugins.values()) {
-            plugin.onFlipStart?.(payload);
-          }
+          this.pluginManager.emitFlipStart(payload);
         },
         onFlipProgress: (payload) => {
+          if (this.bookRig.isDragging()) {
+            this.audioController?.modulateDragRustle(payload.velocity);
+          }
           this.bus.emit('flipProgress', payload);
         },
         onFlipEnd: (payload) => {
           this.state = { ...this.state, isFlipping: false };
-          this.bus.emit('flipEnd', payload);
-          for (const plugin of this.plugins.values()) {
-            plugin.onFlipEnd?.(payload);
+          this.audioController?.playPageSettle(payload.completed ? 1 : 0.6);
+          if (!payload.completed) {
+            this.restingOverlayManager?.setVisible(true);
           }
+          this.bus.emit('flipEnd', payload);
+          this.pluginManager.emitFlipEnd(payload);
         },
         onSpreadSettled: (spread) => {
           this.handleSpreadSettled(spread);
@@ -129,6 +142,9 @@ export class PaivaBook implements PaivaBookInstance {
     );
 
     if (typeof document !== 'undefined') {
+      this.contentGuard = new ContentGuard(this.container, this.branding.protection);
+      this.audioController = new AudioController(options.sound);
+
       this.sceneManager = new SceneManager({
         container: this.container,
         bookRig: this.bookRig,
@@ -142,7 +158,22 @@ export class PaivaBook implements PaivaBookInstance {
             phase: 'init',
           });
         },
+        onAfterFrame: (frameW, frameH) => {
+          this.restingOverlayManager?.updateProjection(
+            this.cameraRig,
+            this.bookRig,
+            frameW,
+            frameH,
+          );
+        },
       });
+
+      this.restingOverlayManager = new RestingOverlayManager(
+        this.container,
+        (targetPage) => {
+          void this.goToPage(targetPage, { animate: true });
+        },
+      );
 
       this.dragController = new PointerDragController({
         canvas: this.sceneManager.canvas,
@@ -176,6 +207,24 @@ export class PaivaBook implements PaivaBookInstance {
     void this.initializeSource();
   }
 
+  private triggerFlipStartAudio(payload: PaivaBookEvents['flipStart']): void {
+    if (!this.audioController) return;
+    const isHardcover = (this.options.materials?.binding ?? 'hardcover') === 'hardcover';
+    if (isHardcover && this.stateModel.getShowCover()) {
+      const total = this.stateModel.getPageCount();
+      const isBack = total >= 2 && total % 2 === 0 && (payload.toPage === total - 1 || payload.fromPage === total - 1);
+      if (payload.fromPage === 0 && payload.direction === 'forward') {
+        this.audioController.playHardcoverOpen();
+        return;
+      }
+      if ((payload.toPage === 0 && payload.direction === 'backward') || isBack) {
+        this.audioController.playHardcoverClose();
+        return;
+      }
+    }
+    this.audioController.playPageFlip();
+  }
+
   private async initializeSource(): Promise<void> {
     try {
       await this.options.source.init?.();
@@ -204,6 +253,7 @@ export class PaivaBook implements PaivaBookInstance {
       };
 
       void this.preloadSpreadWindow(initialSpread.spreadIndex);
+      void this.syncRestingOverlays(initialSpread);
 
       this.bus.emit('ready', {
         pageCount,
@@ -226,56 +276,73 @@ export class PaivaBook implements PaivaBookInstance {
     if (this.destroyed || this.state.pageCount === 0) return;
 
     const totalSpreads = this.stateModel.getTotalSpreads();
-    const pagesToLoad = new Set<number>();
+    const activeSpread = this.stateModel.getSpreadByIndex(centerSpread);
+    const activePages = new Set<number>(activeSpread.visiblePages);
+    const pinnedPages = new Set<number>(activeSpread.visiblePages);
+    const windowPages = new Set<number>();
+
+    if (this.stateModel.getShowCover() && this.state.pageCount > 0) {
+      pinnedPages.add(0);
+      windowPages.add(0);
+      if (this.state.pageCount >= 2 && this.state.pageCount % 2 === 0) {
+        const backIdx = this.state.pageCount - 1;
+        pinnedPages.add(backIdx);
+        windowPages.add(backIdx);
+      }
+    }
 
     for (let offset = -2; offset <= 2; offset++) {
       const idx = centerSpread + offset;
       if (idx < 0 || idx >= totalSpreads) continue;
       const spread = this.stateModel.getSpreadByIndex(idx);
       for (const p of spread.visiblePages) {
-        pagesToLoad.add(p);
+        windowPages.add(p);
       }
     }
 
-    if (this.stateModel.getShowCover() && this.state.pageCount > 0) {
-      pagesToLoad.add(0);
-      if (this.state.pageCount >= 2 && this.state.pageCount % 2 === 0) {
-        pagesToLoad.add(this.state.pageCount - 1);
-      }
-    }
+    this.textureCache.setPinnedPages(pinnedPages);
+    this.textureCache.abortOutsideWindow(windowPages);
 
-    await Promise.all([...pagesToLoad].map((pageIdx) => this.loadPageTexture(pageIdx)));
+    const dpr =
+      typeof window !== 'undefined'
+        ? Math.min(window.devicePixelRatio || 1, this.options.maxPixelRatio ?? 2)
+        : 1;
+    const fullScale = Math.min(2.5, Math.max(1, dpr * this.state.zoom));
+
+    const tasks = [...windowPages].map((pageIdx) => {
+      const isPriority = activePages.has(pageIdx) || pinnedPages.has(pageIdx);
+      const quality: PageRenderQuality = isPriority ? 'full' : 'preview';
+      const scale = isPriority ? fullScale : 0.65;
+      return this.ensureCachedPage(pageIdx, scale, quality);
+    });
+
+    await Promise.all(tasks);
   }
 
-  private async loadPageTexture(pageIndex: number): Promise<void> {
-    if (
-      this.destroyed ||
-      this.pageTextures.has(pageIndex) ||
-      this.inFlightPages.has(pageIndex)
-    ) {
-      return;
-    }
-
-    this.inFlightPages.add(pageIndex);
+  private async ensureCachedPage(
+    pageIndex: number,
+    scale: number,
+    quality: PageRenderQuality,
+  ): Promise<void> {
+    if (this.destroyed) return;
     try {
-      const result = await this.options.source.renderPage(pageIndex, {
-        scale: 1,
-        quality: 'full',
-      });
-      if (this.destroyed) {
-        result.release?.();
-        return;
+      const tex = await this.textureCache.ensurePage(
+        pageIndex,
+        scale,
+        quality,
+        (signal) => this.renderPageThroughPipeline(pageIndex, scale, quality, signal),
+        {
+          anisotropy: this.sceneManager?.getMaxAnisotropy() ?? 1,
+          onEvict: (evictedIdx) => {
+            this.bookRig.setPageTexture(evictedIdx, null);
+          },
+        },
+      );
+      if (tex && !this.destroyed) {
+        this.bookRig.setPageTexture(pageIndex, tex);
       }
-
-      const texture = new THREE.Texture(result.surface as TexImageSource);
-      texture.colorSpace = THREE.SRGBColorSpace;
-      texture.anisotropy = this.sceneManager?.getMaxAnisotropy() ?? 1;
-      texture.needsUpdate = true;
-
-      this.pageTextures.set(pageIndex, { texture, release: result.release });
-      this.bookRig.setPageTexture(pageIndex, texture);
     } catch (err) {
-      if (this.destroyed) return;
+      if (this.destroyed || isAbortError(err)) return;
       const error = err instanceof Error ? err : new Error(String(err));
       this.bus.emit('sourceError', {
         error,
@@ -283,8 +350,108 @@ export class PaivaBook implements PaivaBookInstance {
         recoverable: true,
         phase: 'render',
       });
-    } finally {
-      this.inFlightPages.delete(pageIndex);
+    }
+  }
+
+  private async renderPageThroughPipeline(
+    pageIndex: number,
+    scale: number,
+    quality: PageRenderQuality,
+    signal: AbortSignal,
+  ): Promise<PageRenderResult | null> {
+    const allowed = await this.pluginManager.runBeforePageRender({
+      pageIndex,
+      options: { scale, quality, signal },
+      cancel: false,
+    });
+    if (!allowed || signal.aborted || this.destroyed) return null;
+
+    const raw = await this.options.source.renderPage(pageIndex, {
+      scale,
+      quality,
+      signal,
+    });
+    if (signal.aborted || this.destroyed) {
+      raw.release?.();
+      return null;
+    }
+
+    const needsWatermark = this.watermarkCompositor.isActiveForPage(
+      pageIndex,
+      this.state.pageCount,
+    );
+    const needsAfterHook = this.pluginManager.hasAfterRenderHooks();
+
+    if (!needsWatermark && !needsAfterHook) {
+      return raw;
+    }
+
+    const { canvas, ctx, copied } = ensureWritableCanvas(
+      raw.surface,
+      raw.width,
+      raw.height,
+    );
+
+    if (needsWatermark) {
+      await this.watermarkCompositor.apply(
+        canvas,
+        ctx,
+        pageIndex,
+        this.state.pageCount,
+      );
+    }
+
+    if (needsAfterHook) {
+      await this.pluginManager.runAfterPageRender({
+        pageIndex,
+        canvas,
+        ctx,
+        scale: raw.scale,
+        quality: raw.quality,
+      });
+    }
+
+    if (copied) {
+      raw.release?.();
+    }
+
+    return {
+      surface: canvas,
+      width: canvas.width,
+      height: canvas.height,
+      scale: raw.scale,
+      quality: raw.quality,
+      release: copied
+        ? () => {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+        : raw.release,
+    };
+  }
+
+  private async syncRestingOverlays(spread: SpreadInfo): Promise<void> {
+    if (!this.restingOverlayManager || this.destroyed) return;
+    try {
+      await this.restingOverlayManager.syncSpread(
+        spread.physicalLeftPage,
+        spread.physicalRightPage,
+        this.options.source,
+      );
+      this.restingOverlayManager.setVisible(true);
+      this.restingOverlayManager.updateProjection(
+        this.cameraRig,
+        this.bookRig,
+        this.container.clientWidth || 800,
+        this.container.clientHeight || 600,
+      );
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.bus.emit('sourceError', {
+        error,
+        recoverable: true,
+        phase: 'overlay',
+      });
     }
   }
 
@@ -298,6 +465,7 @@ export class PaivaBook implements PaivaBookInstance {
     };
 
     void this.preloadSpreadWindow(spread.spreadIndex);
+    void this.syncRestingOverlays(spread);
 
     if (spread.canonicalPage !== previousPage) {
       const payload: PaivaBookEvents['pageChange'] = {
@@ -308,9 +476,7 @@ export class PaivaBook implements PaivaBookInstance {
         totalPages: this.state.pageCount,
       };
       this.bus.emit('pageChange', payload);
-      for (const plugin of this.plugins.values()) {
-        plugin.onPageChange?.(payload);
-      }
+      this.pluginManager.emitPageChange(payload);
     }
   }
 
@@ -373,7 +539,6 @@ export class PaivaBook implements PaivaBookInstance {
     this.bookRig.jumpToSpread(targetSpread.spreadIndex, animate);
 
     if (!animate) {
-      // Ensure state & pageChange already synced via onSpreadSettled
       const currentSpread = this.stateModel.getSpreadInfo();
       if (this.state.currentPage !== currentSpread.canonicalPage) {
         this.handleSpreadSettled(currentSpread);
@@ -395,6 +560,11 @@ export class PaivaBook implements PaivaBookInstance {
       panX: pan.panX,
       panY: pan.panY,
     };
+
+    if (this.state.ready && clampedZoom > previousZoom * 1.2) {
+      void this.preloadSpreadWindow(this.stateModel.getSpreadInfo().spreadIndex);
+    }
+
     this.bus.emit('zoomChange', {
       zoom: clampedZoom,
       previousZoom,
@@ -439,19 +609,26 @@ export class PaivaBook implements PaivaBookInstance {
       visiblePages: spread.visiblePages,
     };
 
+    void this.preloadSpreadWindow(spread.spreadIndex);
+    void this.syncRestingOverlays(spread);
     this.bus.emit('modeChange', { mode: resolved });
   }
 
   setSound(options: Partial<Pick<SoundOptions, 'enabled' | 'volume' | 'muted'>>): void {
     this.assertNotDestroyed();
+    this.audioController?.setOptions(options);
     const soundEnabled =
-      options.muted !== undefined
-        ? !options.muted
-        : (options.enabled ?? this.state.soundEnabled);
+      this.audioController !== null
+        ? this.audioController.isEnabled()
+        : options.muted !== undefined
+          ? !options.muted
+          : (options.enabled ?? this.state.soundEnabled);
     const volume =
-      options.volume !== undefined
-        ? Math.min(1, Math.max(0, options.volume))
-        : this.state.volume;
+      this.audioController !== null
+        ? this.audioController.getVolume()
+        : options.volume !== undefined
+          ? Math.min(1, Math.max(0, options.volume))
+          : this.state.volume;
     this.state = { ...this.state, soundEnabled, volume };
   }
 
@@ -466,6 +643,18 @@ export class PaivaBook implements PaivaBookInstance {
   setBranding(branding: Partial<PaivaBookBranding>): void {
     this.assertNotDestroyed();
     this.branding = { ...this.branding, ...branding };
+
+    if (branding.protection !== undefined) {
+      this.contentGuard?.update(this.branding.protection);
+    }
+    if (branding.watermark !== undefined) {
+      this.watermarkCompositor.update(this.branding.watermark);
+      this.textureCache.invalidateAll();
+      this.bookRig.clearTextures();
+      if (this.state.ready) {
+        void this.preloadSpreadWindow(this.stateModel.getSpreadInfo().spreadIndex);
+      }
+    }
   }
 
   setLocale(messages: Partial<PaivaBookLocale>): void {
@@ -475,16 +664,11 @@ export class PaivaBook implements PaivaBookInstance {
 
   registerPlugin(plugin: PaivaBookPlugin): void {
     this.assertNotDestroyed();
-    this.plugins.set(plugin.name, plugin);
-    void plugin.onInit?.(this);
+    this.pluginManager.register(plugin, this);
   }
 
   unregisterPlugin(name: string): void {
-    const existing = this.plugins.get(name);
-    if (existing) {
-      this.plugins.delete(name);
-      void existing.onDestroy?.(this);
-    }
+    this.pluginManager.unregister(name, this);
   }
 
   getState(): Readonly<PaivaBookState> {
@@ -527,20 +711,14 @@ export class PaivaBook implements PaivaBookInstance {
     if (this.destroyed) return;
     this.destroyed = true;
 
-    for (const plugin of this.plugins.values()) {
-      void plugin.onDestroy?.(this);
-    }
-    this.plugins.clear();
-
+    this.pluginManager.clear(this);
     this.dragController?.dispose();
+    this.restingOverlayManager?.dispose();
+    this.contentGuard?.dispose();
+    this.watermarkCompositor.dispose();
+    this.audioController?.dispose();
+    this.textureCache.dispose();
     this.sceneManager?.dispose();
-
-    for (const entry of this.pageTextures.values()) {
-      entry.texture.dispose();
-      entry.release?.();
-    }
-    this.pageTextures.clear();
-    this.inFlightPages.clear();
 
     if (this.options.ui) {
       this.options.ui.destroy();
