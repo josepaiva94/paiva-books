@@ -1,0 +1,155 @@
+# Customization, White-Labeling & Theming
+
+PaivaBooks ships **100% white-label by default**—zero forced badges, watermarks, or third-party branding.
+
+---
+
+## 1. Branding & Content Protection (`branding`)
+
+```ts
+const book = new PaivaBook(container, {
+  source,
+  branding: {
+    title: 'Q4 Investor Report',
+    author: 'Acme Publishing',
+    logo: {
+      src: '/brand-light.svg',
+      darkSrc: '/brand-dark.svg',
+      alt: 'Acme',
+      href: 'https://acme.example',
+      placement: 'toolbar-start',
+    },
+    watermark: {
+      enabled: true,
+      type: 'text', // 'text' | 'svg' | 'image'
+      content: (pageIndex) => `CONFIDENTIAL · user@acme.com · p.${pageIndex + 1}`,
+      opacity: 0.12,
+      rotationDeg: -32,
+      tiled: true,
+      excludeCovers: true,
+    },
+    protection: {
+      disableContextMenu: true,
+      disableSave: true,
+      disablePrint: true,
+      disableTextSelection: true,
+    },
+  },
+});
+```
+
+Runtime updates:
+```ts
+book.setBranding({
+  watermark: { enabled: true, content: 'Updated Watermark' },
+  protection: { disablePrint: false },
+});
+```
+Changing `watermark` automatically invalidates cached GPU page textures and re-renders the active spread.
+
+---
+
+## 2. CSS Design Tokens & Theme Presets (`theme`)
+
+Import `@paiva-books/core/theme.css` once in your app. All styles live inside `@layer paiva-books` with `:where(...)` zero-specificity selectors and `@media (forced-colors: active)` fallbacks.
+
+### CSS Custom Properties
+- `--pb-brand-primary`
+- `--pb-brand-secondary`
+- `--pb-bg-stage`
+- `--pb-surface`
+- `--pb-surface-glass`
+- `--pb-text`
+- `--pb-text-muted`
+- `--pb-border`
+- `--pb-radius`
+- `--pb-font-family`
+- `--pb-shadow`
+- `--pb-z-index`
+
+### Built-In Presets & Lighting
+- **Presets (`theme.preset`):** `'light' | 'dark' | 'sepia' | 'high-contrast' | 'system'`
+- **Lighting (`theme.lighting`):** `'studio' | 'warm' | 'dramatic' | 'flat'` or a `CustomLightingRig` object
+- **Stage Backdrops (`theme.backdrop`):**
+  - `{ type: 'transparent' }`
+  - `{ type: 'solid', color: '#0f172a' }`
+  - `{ type: 'gradient', css: 'radial-gradient(circle at top, #1e293b, #020617)' }`
+  - `{ type: 'desk', surface: 'wood' | 'slate' | 'linen' | 'custom', texture?, tint? }`
+  - `{ type: 'envMap', url: '/studio.jpg', backgroundBlurriness: 0.25 }`
+
+Switch themes at runtime without recreating the WebGL context:
+```ts
+book.setTheme({ preset: 'sepia', lighting: 'warm' });
+```
+
+---
+
+## 3. Physical Book Materials (`materials`)
+
+```ts
+materials: {
+  binding: 'hardcover', // 'hardcover' | 'softcover'
+  maxThickness: 0.14,
+  minThickness: 0.012,
+  boardOverhang: 0.032,
+  boardThickness: 0.014,
+  cover: {
+    finish: 'leather', // 'matte' | 'glossy' | 'linen' | 'leather' | 'custom'
+    color: '#2c1810',
+    frontTexture: '/cover-front.webp',
+    backTexture: '/cover-back.webp',
+    foilMaskMap: '/foil-mask.png',
+  },
+  spine: {
+    color: '#2c1810',
+    rounded: true,
+    widthScale: 1.06,
+  },
+  endpapers: {
+    front: { pattern: 'marbled', color: '#efe9dc', accentColor: '#7c2d12' },
+    back: { pattern: 'linen', color: '#efe9dc', accentColor: '#7c2d12' },
+  },
+  paper: {
+    finish: 'satin', // 'matte' | 'satin' | 'glossy' | 'uncoated' | 'custom'
+    tint: '#fcfaf5',
+    grainIntensity: 0.15,
+    gutterAOIntensity: 0.35,
+  },
+  pageEdges: {
+    style: 'gilded', // 'natural' | 'sprayed' | 'gilded'
+    color: '#d4af37',
+    striationIntensity: 0.45,
+  },
+  ribbonBookmark: {
+    enabled: true,
+    color: '#991b1b',
+    width: 0.045,
+    length: 1.08,
+  },
+}
+```
+
+---
+
+## 4. Localization (`locale`) & Plugins (`plugins`)
+
+Override any label or formatter with `locale` or `book.setLocale(partial)`:
+- `bookRegionLabel`, `previousPage`, `nextPage`, `pageCounter(current, total)`, `pageAnnouncement(visiblePages, total)`, `jumpToPage`, `tableOfContents`, `thumbnails`, `zoomIn`, `zoomOut`, `resetZoom`, `singlePageMode`, `doublePageMode`, `muteSound`, `unmuteSound`, `enterFullscreen`, `exitFullscreen`, `download`, `share`, `print`, `loading`, `errorLoadingPage`, `retry`.
+
+Extend lifecycle behavior with `PaivaBookPlugin`:
+```ts
+book.registerPlugin({
+  name: 'drm-gate',
+  onBeforePageRender(ctx) {
+    if (ctx.pageIndex > 3 && !userHasLicense) {
+      ctx.cancel = true;
+    }
+  },
+  onAfterPageRender({ ctx, pageIndex }) {
+    // Optional post-processing on the 2D canvas before GPU texture upload
+  },
+  onPageChange(payload) {
+    analytics.track('book_page_view', payload);
+  },
+});
+```
