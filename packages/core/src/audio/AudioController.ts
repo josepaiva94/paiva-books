@@ -14,6 +14,7 @@ export class AudioController {
   private readonly decodedBuffers = new Map<SoundPackKey, AudioBuffer>();
   private readonly pendingLoads = new Set<SoundPackKey>();
   private lastDragRustleMs = 0;
+  private unlockListenersAttached = false;
   private disposed = false;
 
   private readonly handleUnlockGesture = () => {
@@ -29,6 +30,7 @@ export class AudioController {
     if (typeof window !== 'undefined') {
       window.addEventListener('pointerdown', this.handleUnlockGesture, { passive: true });
       window.addEventListener('keydown', this.handleUnlockGesture, { passive: true });
+      this.unlockListenersAttached = true;
     }
   }
 
@@ -54,12 +56,28 @@ export class AudioController {
     this.syncMasterGain();
   }
 
+  private detachUnlockListeners(): void {
+    if (!this.unlockListenersAttached || typeof window === 'undefined') return;
+    window.removeEventListener('pointerdown', this.handleUnlockGesture);
+    window.removeEventListener('keydown', this.handleUnlockGesture);
+    this.unlockListenersAttached = false;
+  }
+
   unlock(): boolean {
     if (this.disposed) return false;
     const ctx = this.ensureContext();
     if (!ctx) return false;
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
+    if (ctx.state === 'running') {
+      this.detachUnlockListeners();
+    } else if (ctx.state === 'suspended') {
+      void ctx
+        .resume()
+        .then(() => {
+          if (!this.disposed && this.ctx?.state === 'running') {
+            this.detachUnlockListeners();
+          }
+        })
+        .catch(() => {});
     }
     return true;
   }
@@ -333,10 +351,7 @@ export class AudioController {
     if (this.disposed) return;
     this.disposed = true;
 
-    if (typeof window !== 'undefined') {
-      window.removeEventListener('pointerdown', this.handleUnlockGesture);
-      window.removeEventListener('keydown', this.handleUnlockGesture);
-    }
+    this.detachUnlockListeners();
 
     this.decodedBuffers.clear();
     this.pendingLoads.clear();

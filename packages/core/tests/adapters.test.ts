@@ -75,6 +75,92 @@ describe('ImagePageSource', () => {
       globalThis.Image = origImage;
     }
   });
+
+  it('decodes SVG data URLs, SVG blobs, and createImageBitmap failures cleanly via HTMLImageElement + canvas rasterization', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const origCreateBitmap = globalThis.createImageBitmap;
+    const createBitmapSpy = vi.fn(async () => {
+      throw new DOMException('The source image could not be decoded.', 'EncodingError');
+    });
+    globalThis.createImageBitmap = createBitmapSpy as unknown as typeof createImageBitmap;
+
+    const origCreateUrl = URL.createObjectURL;
+    const origRevokeUrl = URL.revokeObjectURL;
+    const createUrlSpy = vi.fn(() => 'blob:svg-fallback');
+    const revokeUrlSpy = vi.fn();
+    URL.createObjectURL = createUrlSpy;
+    URL.revokeObjectURL = revokeUrlSpy;
+
+    const origImage = globalThis.Image;
+    class MockSvgImage {
+      naturalWidth = 800;
+      naturalHeight = 1120;
+      width = 800;
+      height = 1120;
+      crossOrigin = '';
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_val: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    globalThis.Image = MockSvgImage as unknown as typeof Image;
+
+    const drawImageSpy = vi.fn();
+    const getCtxSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(() => ({ drawImage: drawImageSpy }) as unknown as CanvasRenderingContext2D);
+
+    try {
+      const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1120"></svg>',
+      )}`;
+      const svgBlob = new Blob(['<svg xmlns="http://www.w3.org/2000/svg"></svg>'], {
+        type: 'image/svg+xml',
+      });
+      const genericBlob = new Blob(['fake-bytes'], { type: 'application/octet-stream' });
+
+      const source = createImageSource({
+        pages: [svgDataUrl, svgBlob, genericBlob],
+      });
+
+      // 1. SVG data URL bypasses fetch & createImageBitmap and rasterizes onto scaled canvas
+      const svgRes = await source.renderPage(0, { scale: 1.5, quality: 'full' });
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(createBitmapSpy).not.toHaveBeenCalled();
+      expect(svgRes.surface).toBeInstanceOf(HTMLCanvasElement);
+      expect(svgRes.width).toBe(1200);
+      expect(svgRes.height).toBe(1680);
+      expect(drawImageSpy).toHaveBeenCalledTimes(1);
+      svgRes.release?.();
+
+      // 2. SVG Blob skips createImageBitmap, revokes object URL, and rasterizes cleanly
+      const svgBlobRes = await source.renderPage(1, { scale: 0.5, quality: 'preview' });
+      expect(createBitmapSpy).not.toHaveBeenCalled();
+      expect(createUrlSpy).toHaveBeenCalledTimes(1);
+      expect(revokeUrlSpy).toHaveBeenCalledWith('blob:svg-fallback');
+      expect(svgBlobRes.width).toBe(400);
+      expect(svgBlobRes.height).toBe(560);
+      svgBlobRes.release?.();
+
+      // 3. Non-SVG blob where createImageBitmap throws EncodingError falls back to <img> + canvas
+      const fallbackRes = await source.renderPage(2, { scale: 1, quality: 'full' });
+      expect(createBitmapSpy).toHaveBeenCalledTimes(1);
+      expect(fallbackRes.surface).toBeInstanceOf(HTMLCanvasElement);
+      expect(fallbackRes.width).toBe(800);
+      expect(fallbackRes.height).toBe(1120);
+      fallbackRes.release?.();
+
+      source.dispose();
+    } finally {
+      getCtxSpy.mockRestore();
+      fetchSpy.mockRestore();
+      globalThis.createImageBitmap = origCreateBitmap;
+      URL.createObjectURL = origCreateUrl;
+      URL.revokeObjectURL = origRevokeUrl;
+      globalThis.Image = origImage;
+    }
+  });
 });
 
 describe('HtmlPageSource & RestingOverlay homography', () => {
@@ -115,6 +201,69 @@ describe('HtmlPageSource & RestingOverlay homography', () => {
     expect(host.children.length).toBe(0);
 
     source.dispose();
+  });
+
+  it('normalizes HTML5 void tags and sanitizes HTMLElement inputs into XHTML foreignObject SVG and injects stylesheets into overlays', async () => {
+    const capturedSvgs: string[] = [];
+    const origImage = globalThis.Image;
+    class CapturingImage {
+      naturalWidth = 400;
+      naturalHeight = 600;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(val: string) {
+        if (val.startsWith('data:image/svg+xml')) {
+          const comma = val.indexOf(',');
+          capturedSvgs.push(decodeURIComponent(val.slice(comma + 1)));
+        }
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    globalThis.Image = CapturingImage as unknown as typeof Image;
+
+    const getCtxSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(
+        () => ({ fillStyle: '', fillRect: vi.fn(), drawImage: vi.fn() }) as unknown as CanvasRenderingContext2D,
+      );
+
+    const maliciousEl = document.createElement('section');
+    maliciousEl.setAttribute('onclick', 'alert(1)');
+    maliciousEl.innerHTML = '<p>El Page</p><br><script>window.__bad=1</script>';
+
+    try {
+      const source = createHtmlSource({
+        pageWidth: 400,
+        pageHeight: 600,
+        stylesheets: ['.card { color: red; }'],
+        pages: ['<div class="card">Hello<br><hr><input type="text"></div>', maliciousEl],
+      });
+
+      const res0 = await source.renderPage(0, { scale: 1, quality: 'full' });
+      res0.release?.();
+      const res1 = await source.renderPage(1, { scale: 1, quality: 'full' });
+      res1.release?.();
+
+      expect(capturedSvgs.length).toBe(2);
+      expect(capturedSvgs[0]).toContain('<br />');
+      expect(capturedSvgs[0]).toContain('<hr />');
+      expect(capturedSvgs[0]).toContain('type="text" />');
+      expect(capturedSvgs[0]).toContain('.card { color: red; }');
+      expect(capturedSvgs[1]).toContain('El Page');
+      expect(capturedSvgs[1]).not.toContain('<script');
+      expect(capturedSvgs[1]).not.toContain('onclick=');
+
+      const overlay = await source.getInteractiveOverlay?.(0);
+      const host = document.createElement('div');
+      const unmount = overlay?.mount?.(host) as (() => void) | undefined;
+      expect(host.querySelector('style')?.textContent).toContain('.card { color: red; }');
+      unmount?.();
+
+      source.dispose();
+    } finally {
+      getCtxSpy.mockRestore();
+      globalThis.Image = origImage;
+    }
   });
 
   it('computes exact CSS matrix3d homography for perspective quads', () => {

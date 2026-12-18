@@ -96,4 +96,48 @@ describe('AudioController', () => {
       window.AudioContext = prevAudioCtx;
     }
   });
+
+  it('detaches window unlock listeners once AudioContext transitions to running', async () => {
+    const resumeSpy = vi.fn(async function (this: { state: string }) {
+      this.state = 'running';
+    });
+    const removeSpy = vi.spyOn(window, 'removeEventListener');
+
+    class ResumingAudioContext {
+      state = 'suspended';
+      sampleRate = 44100;
+      currentTime = 0;
+      destination = {};
+      resume = resumeSpy;
+      close = vi.fn(async () => {});
+      createGain = () => ({
+        gain: { value: 1, setTargetAtTime: vi.fn() },
+        connect: vi.fn(),
+      });
+      createBuffer = (_ch: number, len: number) => ({
+        getChannelData: () => new Float32Array(len),
+      });
+    }
+
+    const prevAudioCtx = window.AudioContext;
+    window.AudioContext = ResumingAudioContext as unknown as typeof AudioContext;
+
+    try {
+      const audio = new AudioController({ enabled: true });
+      window.dispatchEvent(new Event('pointerdown'));
+      await new Promise((r) => setTimeout(r, 10));
+
+      expect(resumeSpy).toHaveBeenCalledTimes(1);
+      expect(removeSpy).toHaveBeenCalledWith('pointerdown', expect.any(Function));
+      expect(removeSpy).toHaveBeenCalledWith('keydown', expect.any(Function));
+
+      window.dispatchEvent(new Event('pointerdown'));
+      expect(resumeSpy).toHaveBeenCalledTimes(1);
+
+      audio.dispose();
+    } finally {
+      removeSpy.mockRestore();
+      window.AudioContext = prevAudioCtx;
+    }
+  });
 });

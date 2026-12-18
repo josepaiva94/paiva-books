@@ -13,6 +13,29 @@ function sanitizeHtmlForSvgSnapshot(html: string): string {
     .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
 }
 
+const VOID_TAGS_RE =
+  /<(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)\b([^>]*?)(?<!\/)>/gi;
+
+function normalizeToXhtml(element: HTMLElement, rawMarkup: string): string {
+  if (typeof XMLSerializer !== 'undefined') {
+    try {
+      const serialized = sanitizeHtmlForSvgSnapshot(
+        new XMLSerializer().serializeToString(element),
+      );
+      if (serialized && serialized.includes('xmlns="http://www.w3.org/1999/xhtml"')) {
+        return serialized;
+      }
+      if (serialized) {
+        return `<div xmlns="http://www.w3.org/1999/xhtml">${serialized}</div>`;
+      }
+    } catch {
+      // Fall back to regex void-tag normalization below
+    }
+  }
+  const normalized = rawMarkup.replace(VOID_TAGS_RE, '<$1$2 />');
+  return `<div xmlns="http://www.w3.org/1999/xhtml">${normalized}</div>`;
+}
+
 function escapeXmlStyles(cssText: string): string {
   return cssText.replace(/<\/style/gi, '<\\/style');
 }
@@ -135,6 +158,11 @@ export class HtmlPageSource implements PageSource {
         wrapper.setAttribute('data-pb-html-overlay-page', String(index));
 
         const resolved = this.resolvePageNode(index, entry);
+        if (this.stylesheets.length > 0) {
+          const styleEl = document.createElement('style');
+          styleEl.textContent = this.stylesheets.join('\n');
+          wrapper.appendChild(styleEl);
+        }
         const node =
           typeof entry !== 'string' && typeof entry !== 'function'
             ? (resolved.element.cloneNode(true) as HTMLElement)
@@ -161,20 +189,22 @@ export class HtmlPageSource implements PageSource {
         : entry;
 
     if (typeof raw === 'string') {
+      const sanitized = sanitizeHtmlForSvgSnapshot(raw);
       const container = document.createElement('div');
       container.style.width = `${this.pageWidth}px`;
       container.style.height = `${this.pageHeight}px`;
       container.style.boxSizing = 'border-box';
-      container.innerHTML = sanitizeHtmlForSvgSnapshot(raw);
+      container.innerHTML = sanitized;
       return {
         element: container,
-        markup: sanitizeHtmlForSvgSnapshot(raw),
+        markup: normalizeToXhtml(container, sanitized),
       };
     }
 
+    const sanitizedOuter = sanitizeHtmlForSvgSnapshot(raw.outerHTML);
     return {
       element: raw,
-      markup: sanitizeHtmlForSvgSnapshot(raw.outerHTML),
+      markup: normalizeToXhtml(raw, sanitizedOuter),
     };
   }
 
