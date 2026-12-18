@@ -63,8 +63,12 @@ describe('CoverMesh & BookRig kinematics', () => {
 
         if (direction === 'ltr') {
           expect(spineBox.max.x).toBeLessThanOrEqual(0.001);
+          expect(frontBox.min.x - spineBox.max.x).toBeGreaterThanOrEqual(0);
+          expect(frontBox.min.x - spineBox.max.x).toBeLessThan(0.0002);
         } else {
           expect(spineBox.min.x).toBeGreaterThanOrEqual(-0.001);
+          expect(spineBox.min.x - frontBox.max.x).toBeGreaterThanOrEqual(0);
+          expect(spineBox.min.x - frontBox.max.x).toBeLessThan(0.0002);
         }
 
         cover.dispose();
@@ -110,8 +114,12 @@ describe('CoverMesh & BookRig kinematics', () => {
 
         if (direction === 'ltr') {
           expect(spineBox.min.x).toBeGreaterThanOrEqual(-0.001);
+          expect(spineBox.min.x - backBox.max.x).toBeGreaterThanOrEqual(0);
+          expect(spineBox.min.x - backBox.max.x).toBeLessThan(0.0002);
         } else {
           expect(spineBox.max.x).toBeLessThanOrEqual(0.001);
+          expect(backBox.min.x - spineBox.max.x).toBeGreaterThanOrEqual(0);
+          expect(backBox.min.x - spineBox.max.x).toBeLessThan(0.0002);
         }
 
         cover.dispose();
@@ -158,6 +166,54 @@ describe('CoverMesh & BookRig kinematics', () => {
 
     rig.dispose();
     page0Tex.dispose();
+  });
+
+  it('does not inherit cover.foilMaskMap onto the spine unless spine.foilMaskMap is explicitly provided', () => {
+    const coverFoil = document.createElement('canvas');
+    coverFoil.width = 4;
+    coverFoil.height = 4;
+    const spineFoil = document.createElement('canvas');
+    spineFoil.width = 4;
+    spineFoil.height = 4;
+
+    const coverOnly = new CoverMesh(pageWidth, pageHeight, {
+      binding: 'hardcover',
+      cover: {
+        finish: 'leather',
+        color: '#2c1810',
+        foilMaskMap: coverFoil,
+        foilColor: '#d4af37',
+      },
+      spine: { color: '#2c1810', rounded: true, foilColor: '#d4af37' },
+    });
+    const spineOnlyMesh = coverOnly.group.getObjectByName('spine') as THREE.Mesh;
+    const spineOnlyMat = spineOnlyMesh.material as THREE.MeshPhysicalMaterial;
+    expect(spineOnlyMat.metalnessMap).toBeNull();
+    expect(spineOnlyMat.map).toBeNull();
+    expect(spineOnlyMat.metalness).toBeLessThan(0.5);
+
+    const withExplicitSpineFoil = new CoverMesh(pageWidth, pageHeight, {
+      binding: 'hardcover',
+      cover: {
+        finish: 'leather',
+        color: '#2c1810',
+        foilMaskMap: coverFoil,
+        foilColor: '#d4af37',
+      },
+      spine: {
+        color: '#2c1810',
+        rounded: true,
+        foilMaskMap: spineFoil,
+        foilColor: '#d4af37',
+      },
+    });
+    const explicitSpineMesh = withExplicitSpineFoil.group.getObjectByName('spine') as THREE.Mesh;
+    const explicitSpineMat = explicitSpineMesh.material as THREE.MeshPhysicalMaterial;
+    expect(explicitSpineMat.metalnessMap).not.toBeNull();
+    expect(explicitSpineMat.metalness).toBeGreaterThanOrEqual(0.8);
+
+    coverOnly.dispose();
+    withExplicitSpineFoil.dispose();
   });
 
   it('hides TurningSheet for hardcover cover flips, shows it for interior spreads, and curls softcover covers', () => {
@@ -840,6 +896,113 @@ describe('CoverMesh & BookRig kinematics', () => {
     tex0.dispose();
     tex2.dispose();
     tex3.dispose();
+    rig.dispose();
+  });
+
+  it('keeps RibbonMesh flat above pageHeight + 0.008 and hides interior ribbon and marbled endpapers on single-page closed covers', () => {
+    const ribbon = new RibbonMesh(pageWidth, pageHeight, { enabled: true });
+    const mesh = ribbon.group.children[0] as THREE.Mesh;
+    const pos = mesh.geometry.attributes.position as THREE.BufferAttribute;
+
+    let checkedFlat = 0;
+    let checkedDraped = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      const z = pos.getZ(i);
+      if (z <= pageHeight + 0.008) {
+        expect(y).toBeCloseTo(0, 5);
+        checkedFlat++;
+      } else if (z > pageHeight + 0.025) {
+        expect(y).toBeLessThan(0);
+        checkedDraped++;
+      }
+    }
+    expect(checkedFlat).toBeGreaterThan(0);
+    expect(checkedDraped).toBeGreaterThan(0);
+    ribbon.dispose();
+
+    const state = new BookStateModel({
+      pageCount: 6,
+      showCover: true,
+      mode: 'single',
+      direction: 'ltr',
+    });
+    const rig = new BookRig(state, 1 / 1.4, {
+      binding: 'hardcover',
+      ribbonBookmark: { enabled: true, color: '#991b1b' },
+    });
+    const backBoard = rig.group.getObjectByName('backBoard') as THREE.Mesh;
+    const mats = backBoard.material as THREE.Material[];
+    const rigRibbon = (rig as unknown as { ribbonMesh: RibbonMesh }).ribbonMesh;
+
+    // With no bookmark set, ribbon is hidden everywhere (closed front cover & interior pages)
+    rig.update(1 / 60);
+    expect(rigRibbon.getDisplayMode()).toBe('hidden');
+    expect(rigRibbon.group.visible).toBe(false);
+    expect(mats[2]).toBe(mats[0]);
+
+    rig.jumpToSpread(2, false);
+    rig.update(1 / 60);
+    expect(rigRibbon.getDisplayMode()).toBe('hidden');
+    expect(rigRibbon.group.visible).toBe(false);
+    expect(mats[2]).not.toBe(mats[0]);
+
+    // Bookmarking the active page (2) shows full ribbon ('placed') inside LTR inner margin
+    rig.setBookmarkedPage(2);
+    rig.update(1 / 60);
+    expect(rigRibbon.getDisplayMode()).toBe('placed');
+    expect(rigRibbon.group.visible).toBe(true);
+    expect(rigRibbon.group.position.x - rigRibbon.getWorldWidth() * 0.5).toBeGreaterThan(0);
+
+    // RTL single-page mirrors placed ribbon cleanly inside [-pageWidth, 0]
+    state.setDirection('rtl');
+    rig.syncStateConfiguration();
+    rig.update(1 / 60);
+    expect(rigRibbon.getDisplayMode()).toBe('placed');
+    expect(rigRibbon.group.visible).toBe(true);
+    expect(rigRibbon.group.position.x + rigRibbon.getWorldWidth() * 0.5).toBeLessThan(0);
+
+    // Double-page mode on spread containing page 2 centers full ribbon at x === 0
+    state.setMode('double');
+    state.setDirection('ltr');
+    rig.syncStateConfiguration();
+    rig.update(1 / 60);
+    expect(rigRibbon.getDisplayMode()).toBe('placed');
+    expect(rigRibbon.group.position.x).toBe(0);
+
+    // Flipping to another double-page spread (spread 2 = pages 3-4) switches ribbon to peeking tail on left stack
+    rig.jumpToSpread(2, false);
+    rig.update(1 / 60);
+    expect(rigRibbon.getDisplayMode()).toBe('peeking');
+    expect(rigRibbon.isPeeking()).toBe(true);
+    expect(rigRibbon.group.position.z).toBeCloseTo(pageHeight * 0.5, 5);
+    expect(rigRibbon.group.position.x).toBeLessThan(0);
+
+    // Returning to closed cover while bookmarked shows only peeking tail on the closed stack
+    rig.jumpToSpread(0, false);
+    rig.update(1 / 60);
+    expect(rigRibbon.getDisplayMode()).toBe('peeking');
+    expect(rigRibbon.isPeeking()).toBe(true);
+
+    // Single-page closed front/back covers while bookmarked keep outer cover border + peeking tail
+    state.setMode('single');
+    rig.syncStateConfiguration();
+    rig.jumpToSpread(0, false);
+    rig.update(1 / 60);
+    expect(rigRibbon.getDisplayMode()).toBe('peeking');
+    expect(mats[2]).toBe(mats[0]);
+
+    rig.jumpToSpread(5, false);
+    rig.update(1 / 60);
+    expect(rigRibbon.getDisplayMode()).toBe('peeking');
+    expect(mats[2]).toBe(mats[0]);
+
+    // Clearing the bookmark hides the ribbon completely
+    rig.setBookmarkedPage(null);
+    rig.update(1 / 60);
+    expect(rigRibbon.getDisplayMode()).toBe('hidden');
+    expect(rigRibbon.group.visible).toBe(false);
+
     rig.dispose();
   });
 });

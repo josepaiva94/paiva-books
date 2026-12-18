@@ -256,4 +256,12 @@ export class CameraRig {
     const hit = this.raycaster.ray.intersectPlane(this.bookPlane, this.hitPoint);
     return hit ? hit.clone() : null;
   }
+
+  getRaycasterFromScreen(clientX: number, clientY: number, rect: DOMRect): THREE.Raycaster | null {
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    this.ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this.ndc.y = -(((clientY - rect.top) / rect.height) * 2 - 1);
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    return this.raycaster;
+  }
 }

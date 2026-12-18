@@ -511,4 +511,83 @@ describe('GestureController', () => {
 
     controller.dispose();
   });
+
+  it('invokes onBookmarkTailClick instead of edge-flipping when clicking the peeking ribbon tail', () => {
+    const container = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    container.appendChild(canvas);
+
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 800,
+      height: 600,
+      right: 800,
+      bottom: 600,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const stateModel = new BookStateModel({ pageCount: 6, direction: 'ltr' });
+    const camera = new PerspectiveCamera(45, 800 / 600, 0.1, 100);
+    const cameraRig = {
+      camera,
+      getZoom: () => 1,
+      setZoom: () => 1,
+      getPan: () => ({ panX: 0, panY: 0 }),
+      setPan: () => ({ panX: 0, panY: 0 }),
+      screenToBookPlane: () => null,
+      getRaycasterFromScreen: () => ({}) as unknown,
+    } as unknown as CameraRig;
+
+    const hitTestPeekingRibbon = vi.fn(() => true);
+    const bookRig = {
+      getPageDimensions: () => ({ width: 1, height: 1.4 }),
+      getActiveStackPlaneY: () => 0.05,
+      beginDrag: vi.fn(() => false),
+      updateDrag: vi.fn(),
+      releaseDrag: vi.fn(),
+      hitTestPeekingRibbon,
+    } as unknown as BookRig;
+
+    const onBookmarkTailClick = vi.fn();
+    const onNext = vi.fn();
+    const controller = new GestureController({
+      canvas,
+      eventTarget: container,
+      bookRig,
+      cameraRig,
+      stateModel,
+      onNext,
+      onBookmarkTailClick,
+    });
+
+    canvas.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        pointerId: 1,
+        clientX: 700,
+        clientY: 560,
+        pointerType: 'mouse',
+        button: 0,
+        bubbles: true,
+      }),
+    );
+    canvas.dispatchEvent(
+      new PointerEvent('pointerup', {
+        pointerId: 1,
+        clientX: 700,
+        clientY: 560,
+        pointerType: 'mouse',
+        button: 0,
+        bubbles: true,
+      }),
+    );
+
+    expect(hitTestPeekingRibbon).toHaveBeenCalled();
+    expect(onBookmarkTailClick).toHaveBeenCalledTimes(1);
+    expect(onNext).not.toHaveBeenCalled();
+
+    controller.dispose();
+  });
 });

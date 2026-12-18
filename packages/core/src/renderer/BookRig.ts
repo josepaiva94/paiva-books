@@ -193,7 +193,9 @@ export class BookRig {
     const prev = this.bookmarkedPage;
     this.bookmarkedPage = page;
     const spread = this.stateModel.getSpreadInfo();
-    this.ribbonMesh.setBookmarkState(page, spread.visiblePages);
+    const isClosedCover =
+      this.stateModel.getShowCover() && (spread.isClosedFront || spread.isClosedBack);
+    this.ribbonMesh.setBookmarkState(page, spread.visiblePages, isClosedCover);
     if (page !== null && page !== prev) {
       this.ribbonMesh.triggerImpulse(this.stateModel.getDirection() === 'rtl' ? -0.8 : 0.8);
     }
@@ -667,7 +669,39 @@ export class BookRig {
 
     const openFactor = this.stateModel.getOpenFactor(this.continuousSpread);
     const topY = Math.max(leftY, rightY);
-    this.ribbonMesh.update(dt, topY, openFactor);
+    const isSingle = this.stateModel.getMode() === 'single';
+    const isRtl = this.stateModel.getDirection() === 'rtl';
+    const spreadInfo = this.stateModel.getSpreadInfo();
+    const boardThickness = this.coverMesh.getBoardThickness();
+    const leftStackH = Math.max(0, leftY - boardThickness);
+    const rightStackH = Math.max(0, rightY - boardThickness);
+    const placedOffsetX = isSingle
+      ? (isRtl ? -1 : 1) * (this.ribbonMesh.getWorldWidth() * 0.5 + 0.012)
+      : 0;
+
+    let peekPosition: { x: number; y: number } | undefined;
+    if (this.bookmarkedPage !== null) {
+      let sideSign: 1 | -1;
+      if (isSingle || spreadInfo.isClosedFront) {
+        sideSign = isRtl ? -1 : 1;
+      } else if (spreadInfo.isClosedBack) {
+        sideSign = isRtl ? 1 : -1;
+      } else {
+        const bookmarkedSpread = this.stateModel.getSpreadIndexForPage(this.bookmarkedPage);
+        if (bookmarkedSpread < spreadInfo.spreadIndex) {
+          sideSign = isRtl ? 1 : -1;
+        } else {
+          sideSign = isRtl ? -1 : 1;
+        }
+      }
+      const stackH = sideSign < 0 ? leftStackH : rightStackH;
+      peekPosition = {
+        x: sideSign * (this.ribbonMesh.getWorldWidth() * 0.5 + (isSingle ? 0.012 : 0.045)),
+        y: boardThickness + Math.max(0.002, stackH * 0.45),
+      };
+    }
+
+    this.ribbonMesh.update(dt, topY, openFactor, placedOffsetX, peekPosition);
   }
 
   private getCoverTurnSide(fromSpread: number, toSpread: number): 'front' | 'back' | null {
@@ -819,7 +853,11 @@ export class BookRig {
     this.coverMesh.setInnerPageVisibility(showFrontInner, showBackInner);
 
     const spreadInfo = this.stateModel.getSpreadInfo();
-    this.ribbonMesh.setBookmarkState(this.bookmarkedPage, spreadInfo.visiblePages);
+    const isClosedCover =
+      this.stateModel.getShowCover() && (spreadInfo.isClosedFront || spreadInfo.isClosedBack);
+    const singleOnClosedCover = isSingle && isClosedCover;
+    this.coverMesh.setSinglePageCoverMode(singleOnClosedCover);
+    this.ribbonMesh.setBookmarkState(this.bookmarkedPage, spreadInfo.visiblePages, isClosedCover);
 
     this.stackMesh.setOpenFactor(openFactor, isSingle);
     this.coverMesh.updateKinematics(openFactor, closedSide, heights.blockThickness);
@@ -931,6 +969,12 @@ export class BookRig {
       return this.coverMesh.getClosedSurfaceY(heights.blockThickness);
     }
     return Math.max(this.stackMesh.getLeftTopY(), this.stackMesh.getRightTopY());
+  }
+
+  hitTestPeekingRibbon(raycaster: THREE.Raycaster): boolean {
+    if (!this.ribbonMesh.isPeeking()) return false;
+    this.group.updateMatrixWorld(true);
+    return raycaster.intersectObject(this.ribbonMesh.getHitTargetMesh(), false).length > 0;
   }
 
   dispose(): void {

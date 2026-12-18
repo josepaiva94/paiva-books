@@ -21,6 +21,7 @@ export interface GestureControllerOptions {
   onPanChange?: (panX: number, panY: number) => void;
   onToggleZoom?: (targetZoom: number, origin?: { x: number; y: number }) => void;
   onHoverPeel?: (direction: FlipDirection | null, corner?: CornerId) => void;
+  onBookmarkTailClick?: () => void;
 }
 
 interface PointerSample {
@@ -63,6 +64,7 @@ export class GestureController {
   private readonly onPanChange?: (panX: number, panY: number) => void;
   private readonly onToggleZoom?: (targetZoom: number, origin?: { x: number; y: number }) => void;
   private readonly onHoverPeel?: (direction: FlipDirection | null, corner?: CornerId) => void;
+  private readonly onBookmarkTailClick?: () => void;
 
   private readonly activePointers = new Map<number, PointerSample>();
   private mode: 'none' | 'pending-flip' | 'flip' | 'pan' | 'swipe' | 'pinch' = 'none';
@@ -410,6 +412,15 @@ export class GestureController {
           else this.onPrev?.();
         }
       } else if (wasTap) {
+        const rect = this.canvas.getBoundingClientRect();
+        if (this.isOverPeekingRibbon(e.clientX, e.clientY, rect)) {
+          this.clearPendingTap();
+          this.onBookmarkTailClick?.();
+          this.activeSinglePointerId = null;
+          this.mode = 'none';
+          return;
+        }
+
         const isDoubleTap =
           this.doubleTapZoom &&
           now - this.lastTapTime < 300 &&
@@ -562,6 +573,7 @@ export class GestureController {
     this.onPanChange = options.onPanChange;
     this.onToggleZoom = options.onToggleZoom;
     this.onHoverPeel = options.onHoverPeel;
+    this.onBookmarkTailClick = options.onBookmarkTailClick;
 
     this.canvas.style.touchAction = 'none';
     this.eventTarget.addEventListener('pointerdown', this.handlePointerDown);
@@ -610,13 +622,19 @@ export class GestureController {
       return;
     }
 
+    const rect = this.canvas.getBoundingClientRect();
+    if (this.isOverPeekingRibbon(e.clientX, e.clientY, rect)) {
+      this.clearHoverPeel();
+      this.setCursor('pointer');
+      return;
+    }
+
     if (this.cameraRig.getZoom() > 1.05) {
       this.clearHoverPeel();
       this.setCursor('grab');
       return;
     }
 
-    const rect = this.canvas.getBoundingClientRect();
     const hit = this.cameraRig.screenToBookPlane(
       e.clientX,
       e.clientY,
@@ -678,6 +696,17 @@ export class GestureController {
     }
 
     this.setCursor('');
+  }
+
+  private isOverPeekingRibbon(clientX: number, clientY: number, rect: DOMRect): boolean {
+    if (
+      typeof this.cameraRig.getRaycasterFromScreen !== 'function' ||
+      typeof this.bookRig.hitTestPeekingRibbon !== 'function'
+    ) {
+      return false;
+    }
+    const raycaster = this.cameraRig.getRaycasterFromScreen(clientX, clientY, rect);
+    return raycaster ? this.bookRig.hitTestPeekingRibbon(raycaster) : false;
   }
 
   private clearHoverPeel(): void {

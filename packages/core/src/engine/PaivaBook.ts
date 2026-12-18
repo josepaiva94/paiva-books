@@ -232,6 +232,12 @@ export class PaivaBook implements PaivaBookInstance {
           this.bookRig.setHoverPeel(direction, corner);
           this.sceneManager?.requestRender();
         },
+        onBookmarkTailClick: () => {
+          if (this.state.bookmarkedPage !== null) {
+            this.audioController?.playBookmark();
+            void this.goToPage(this.state.bookmarkedPage, { animate: true });
+          }
+        },
         onZoomChange: (zoom, panX, panY) => {
           const prevZoom = this.state.zoom;
           this.state = { ...this.state, zoom, panX, panY };
