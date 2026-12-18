@@ -101,6 +101,7 @@ export class CoverMesh {
   private spineRounded = true;
   private direction: ReadingDirection = 'ltr';
   private singlePageMode = false;
+  private singlePageClosedCover = false;
   private showFrontBoard = true;
   private showBackBoard = true;
   private lastMaterials: BookMaterialOptions | undefined;
@@ -220,9 +221,19 @@ export class CoverMesh {
   }
 
   setSinglePageMode(single: boolean): void {
+    if (!single) {
+      this.setSinglePageCoverMode(false);
+    }
     if (this.singlePageMode === single) return;
     this.singlePageMode = single;
     this.applyBoardVisibility();
+  }
+
+  setSinglePageCoverMode(onClosedCover: boolean): void {
+    if (this.singlePageClosedCover === onClosedCover) return;
+    this.singlePageClosedCover = onClosedCover;
+    const mats = this.backBoard.material as THREE.Material[];
+    mats[2] = onClosedCover ? this.outerCoverMat : this.backEndpaperMat;
   }
 
   setBookplate(bookplate?: BookplateOptions): void {
@@ -368,7 +379,7 @@ export class CoverMesh {
     this.lastBackMetalness = this.backOuterMat.metalness;
 
     const spineColor = materials?.spine?.color ?? baseColor;
-    let spineMetalMap = customMetal;
+    let spineMetalMap: THREE.Texture | null = null;
     if (materials?.spine?.foilMaskMap) {
       const spineFoil = loadTextureInput(materials.spine.foilMaskMap, false, () =>
         this.onTextureLoaded?.(),
@@ -380,7 +391,7 @@ export class CoverMesh {
       this.spineMat,
       materials?.spine?.texture,
       spineColor,
-      materials?.spine?.foilMaskMap ?? foilMaskInput,
+      materials?.spine?.foilMaskMap,
       materials?.spine?.foilColor ?? coverOpts?.foilColor,
       spineMetalMap,
     );
@@ -610,7 +621,7 @@ export class CoverMesh {
       const scaleX = closedTotalHeight * (1 - f) + spineThickness * f;
       const scaleY = closedSpineDepth * (1 - f) + openSpineDepth * f;
       const centerY = closedTotalHeight * 0.5 * (1 - f) + this.boardThickness * 0.78 * f;
-      const posX = closedSign * 0.0004 * (1 - f);
+      const posX = -closedSign * 0.00095 * (1 - f);
       this.spineMesh.scale.set(scaleX, scaleY, spineH);
       this.spineMesh.position.set(posX, centerY, 0);
       this.spineMesh.rotation.set(0, 0, closedSign * (1 - f) * (Math.PI / 2));
@@ -620,7 +631,7 @@ export class CoverMesh {
       const openPosY = this.boardThickness * 0.36 + 0.0006;
       const scaleY =
         Math.max(openScaleY, closedTotalHeight - 0.0004) * (1 - f) + openScaleY * f;
-      const posX = closedSign * (this.boardThickness * 0.5 + 0.0002) * (1 - f);
+      const posX = closedSign * (this.boardThickness * 0.5 - 0.00095) * (1 - f);
       const posY = closedTotalHeight * 0.5 * (1 - f) + openPosY * f;
       this.spineMesh.scale.set(scaleX, scaleY, spineH);
       this.spineMesh.position.set(posX, posY, 0);

@@ -189,14 +189,14 @@ export function createFoilAlbedoTexture(
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
 
-  const baseThree = new THREE.Color(baseColor);
-  const foilThree = new THREE.Color(foilColor);
-  const baseR = Math.round(baseThree.r * 255);
-  const baseG = Math.round(baseThree.g * 255);
-  const baseB = Math.round(baseThree.b * 255);
-  const foilR = Math.round(foilThree.r * 255);
-  const foilG = Math.round(foilThree.g * 255);
-  const foilB = Math.round(foilThree.b * 255);
+  const baseSrgb = new THREE.Color(baseColor).convertLinearToSRGB();
+  const foilSrgb = new THREE.Color(foilColor).convertLinearToSRGB();
+  const baseR = Math.round(baseSrgb.r * 255);
+  const baseG = Math.round(baseSrgb.g * 255);
+  const baseB = Math.round(baseSrgb.b * 255);
+  const foilR = Math.round(foilSrgb.r * 255);
+  const foilG = Math.round(foilSrgb.g * 255);
+  const foilB = Math.round(foilSrgb.b * 255);
 
   const applyMaskSource = (src: CanvasImageSource, srcW: number, srcH: number) => {
     const w = Math.max(1, Math.min(1024, Math.round(srcW) || 256));
