@@ -7,6 +7,9 @@ export interface PageEdgeUniforms {
   uStriationIntensity: THREE.IUniform<number>;
   uEdgeMode: THREE.IUniform<number>; // 0 = natural, 1 = sprayed, 2 = gilded
   uEdgeColor: THREE.IUniform<THREE.Color>;
+  uGutterHeight: THREE.IUniform<number>;
+  uSideSign: THREE.IUniform<number>;
+  uBlockHeight: THREE.IUniform<number>;
 }
 
 export interface PageEdgeMaterialHandle {
@@ -18,6 +21,7 @@ export interface PageEdgeMaterialHandle {
 export function createPageEdgeMaterial(
   options?: PageEdgeOptions,
   initialSheetCount = 24,
+  sideSign: 1 | -1 = 1,
 ): PageEdgeMaterialHandle {
   const style = options?.style ?? 'natural';
   const edgeMode = style === 'gilded' ? 2 : style === 'sprayed' ? 1 : 0;
@@ -29,6 +33,9 @@ export function createPageEdgeMaterial(
     uStriationIntensity: { value: options?.striationIntensity ?? 0.45 },
     uEdgeMode: { value: edgeMode },
     uEdgeColor: { value: new THREE.Color(options?.color ?? defaultColor) },
+    uGutterHeight: { value: 0 },
+    uSideSign: { value: sideSign },
+    uBlockHeight: { value: 0.04 },
   };
 
   const material = new THREE.MeshStandardMaterial({
@@ -37,7 +44,7 @@ export function createPageEdgeMaterial(
     metalness: options?.metalness ?? (style === 'gilded' ? 0.88 : 0.03),
   });
 
-  material.customProgramCacheKey = () => 'paiva-page-edge-v1';
+  material.customProgramCacheKey = () => 'paiva-page-edge-v2';
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -47,6 +54,9 @@ export function createPageEdgeMaterial(
         '#include <common>',
         /* glsl */ `
         #include <common>
+        uniform float uGutterHeight;
+        uniform float uSideSign;
+        uniform float uBlockHeight;
         varying vec2 vEdgeUv;
         varying vec3 vEdgeLocalPos;
         `,
@@ -57,6 +67,12 @@ export function createPageEdgeMaterial(
         #include <begin_vertex>
         vEdgeUv = uv;
         vEdgeLocalPos = position;
+        if (position.y > 0.0 && uGutterHeight > 0.0) {
+          float edgeU = clamp(uSideSign > 0.0 ? position.x + 0.5 : 0.5 - position.x, 0.0, 1.0);
+          float sGutter = sin(3.14159265 * edgeU);
+          float yGutter = uGutterHeight * sGutter * sGutter * (1.0 - 0.55 * edgeU);
+          transformed.y += yGutter / max(uBlockHeight, 0.001);
+        }
         `,
       );
 

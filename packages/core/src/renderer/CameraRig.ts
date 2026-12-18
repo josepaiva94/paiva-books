@@ -1,6 +1,13 @@
 import * as THREE from 'three';
 import type { BookFramingMetrics } from './BookRig';
 
+export interface StageInset {
+  top?: number;
+  bottom?: number;
+  left?: number;
+  right?: number;
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -14,6 +21,11 @@ export class CameraRig {
 
   private viewportWidth = 800;
   private viewportHeight = 600;
+  private insetTop = 0;
+  private insetBottom = 0;
+  private insetLeft = 0;
+  private insetRight = 0;
+
   private targetCenterX = 0;
   private currentCenterX = 0;
   private targetDistance = 3.2;
@@ -53,7 +65,59 @@ export class CameraRig {
     this.viewportWidth = width;
     this.viewportHeight = height;
     this.camera.aspect = width / height;
+    this.syncViewOffset();
+  }
+
+  setStageInset(inset: StageInset): void {
+    const nextTop = Math.max(0, inset.top ?? 0);
+    const nextBottom = Math.max(0, inset.bottom ?? 0);
+    const nextLeft = Math.max(0, inset.left ?? 0);
+    const nextRight = Math.max(0, inset.right ?? 0);
+    if (
+      nextTop === this.insetTop &&
+      nextBottom === this.insetBottom &&
+      nextLeft === this.insetLeft &&
+      nextRight === this.insetRight
+    ) {
+      return;
+    }
+    this.insetTop = nextTop;
+    this.insetBottom = nextBottom;
+    this.insetLeft = nextLeft;
+    this.insetRight = nextRight;
+    this.syncViewOffset();
+  }
+
+  private syncViewOffset(): void {
+    if (this.viewportWidth <= 0 || this.viewportHeight <= 0) return;
+    const hasInset =
+      this.insetTop > 0 ||
+      this.insetBottom > 0 ||
+      this.insetLeft > 0 ||
+      this.insetRight > 0;
+    if (hasInset) {
+      const offsetX = (this.insetRight - this.insetLeft) * 0.5;
+      const offsetY = (this.insetBottom - this.insetTop) * 0.5;
+      this.camera.setViewOffset(
+        this.viewportWidth,
+        this.viewportHeight,
+        offsetX,
+        offsetY,
+        this.viewportWidth,
+        this.viewportHeight,
+      );
+    } else {
+      this.camera.clearViewOffset();
+    }
     this.camera.updateProjectionMatrix();
+  }
+
+  getWorldUnitsPerPixel(): { x: number; y: number } {
+    const effectiveDistance = this.currentDistance / Math.max(0.5, this.zoom);
+    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const worldH = 2 * effectiveDistance * Math.tan(vFovRad / 2);
+    const worldPerPx = worldH / Math.max(1, this.viewportHeight);
+    return { x: worldPerPx, y: worldPerPx };
   }
 
   setZoom(level: number): number {
@@ -73,6 +137,10 @@ export class CameraRig {
     return this.targetZoom;
   }
 
+  getZoomLimits(): { minZoom: number; maxZoom: number } {
+    return { minZoom: this.minZoom, maxZoom: this.maxZoom };
+  }
+
   setPan(panX: number, panY: number): { panX: number; panY: number } {
     const clamped = this.clampPan(panX, panY, this.targetZoom);
     this.targetPanX = clamped.x;
@@ -88,6 +156,16 @@ export class CameraRig {
     this.targetZoom = 1;
     this.targetPanX = 0;
     this.targetPanY = 0;
+  }
+
+  isSettled(): boolean {
+    return (
+      Math.abs(this.currentCenterX - this.targetCenterX) < 1e-4 &&
+      Math.abs(this.currentDistance - this.targetDistance) < 1e-4 &&
+      Math.abs(this.zoom - this.targetZoom) < 1e-4 &&
+      Math.abs(this.panX - this.targetPanX) < 1e-4 &&
+      Math.abs(this.panY - this.targetPanY) < 1e-4
+    );
   }
 
   private clampPan(x: number, y: number, zoomLevel: number): { x: number; y: number } {
@@ -109,9 +187,16 @@ export class CameraRig {
     const aspect = Math.max(0.3, this.viewportWidth / Math.max(1, this.viewportHeight));
     const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
 
+    const usableW = Math.max(120, this.viewportWidth - this.insetLeft - this.insetRight);
+    const usableH = Math.max(120, this.viewportHeight - this.insetTop - this.insetBottom);
+    const widthScale = this.viewportWidth / usableW;
+    const heightScale = this.viewportHeight / usableH;
+
     const padding = 1.18;
-    const distVertical = (this.framingHeight * padding) / (2 * Math.tan(vFovRad / 2));
-    const distHorizontal = (this.framingWidth * padding) / (2 * Math.tan(hFovRad / 2));
+    const distVertical =
+      (this.framingHeight * padding * heightScale) / (2 * Math.tan(vFovRad / 2));
+    const distHorizontal =
+      (this.framingWidth * padding * widthScale) / (2 * Math.tan(hFovRad / 2));
     this.targetDistance = Math.max(distVertical, distHorizontal, 1.4);
     this.targetCenterX = metrics.centerX;
 
@@ -129,6 +214,13 @@ export class CameraRig {
       this.zoom = damp(this.zoom, this.targetZoom, 12, safeDt);
       this.panX = damp(this.panX, this.targetPanX, 12, safeDt);
       this.panY = damp(this.panY, this.targetPanY, 12, safeDt);
+      if (this.isSettled()) {
+        this.currentCenterX = this.targetCenterX;
+        this.currentDistance = this.targetDistance;
+        this.zoom = this.targetZoom;
+        this.panX = this.targetPanX;
+        this.panY = this.targetPanY;
+      }
     }
 
     this.applyCameraPose();

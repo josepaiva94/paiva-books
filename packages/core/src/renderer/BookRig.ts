@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { BookStateModel, SpreadInfo } from '../engine/BookState';
+import type { BookplateOptions } from '../types/branding';
 import type { CornerId, FlipDirection } from '../types/events';
 import type { BookMaterialOptions } from '../types/materials';
 import type { PhysicsOptions } from '../types/options';
@@ -15,6 +16,13 @@ export interface BookFramingMetrics {
   totalWidth: number;
   centerX: number;
   bookThickness: number;
+}
+
+export interface SideOverlayMetrics {
+  y: number;
+  minX: number;
+  maxX: number;
+  halfH: number;
 }
 
 export interface BookRigTurnEvents {
@@ -39,6 +47,7 @@ export interface BookRigTurnEvents {
     currentPage: number;
   }) => void;
   onSpreadSettled?: (spread: SpreadInfo) => void;
+  onNeedsRender?: () => void;
 }
 
 export class BookRig {
@@ -55,10 +64,12 @@ export class BookRig {
   private pageWidth = 1;
   private pageHeight = 1.4;
   private materialsOptions: BookMaterialOptions;
+  private physicsOptions: PhysicsOptions | undefined;
   private continuousSpread: number;
   private targetSpreadIndex: number;
   private activeDragTurnId: number | null = null;
   private pendingFlipCount = 0;
+  private bookmarkedPage: number | null = null;
 
   constructor(
     stateModel: BookStateModel,
@@ -69,6 +80,7 @@ export class BookRig {
   ) {
     this.stateModel = stateModel;
     this.materialsOptions = materials ?? {};
+    this.physicsOptions = physics;
     this.events = events;
 
     this.pageWidth = 1;
@@ -76,7 +88,9 @@ export class BookRig {
     this.continuousSpread = this.stateModel.getSpreadInfo().spreadIndex;
     this.targetSpreadIndex = this.continuousSpread;
 
-    this.coverMesh = new CoverMesh(this.pageWidth, this.pageHeight, materials);
+    this.coverMesh = new CoverMesh(this.pageWidth, this.pageHeight, materials, () =>
+      this.events.onNeedsRender?.(),
+    );
     this.coverMesh.setDirection(this.stateModel.getDirection());
 
     this.stackMesh = new PageStackMesh(
@@ -91,6 +105,7 @@ export class BookRig {
       this.pageWidth,
       this.pageHeight,
       materials?.ribbonBookmark,
+      () => this.events.onNeedsRender?.(),
     );
 
     this.sheetPool = new TurningSheetPool(
@@ -125,6 +140,7 @@ export class BookRig {
   }
 
   updateMaterials(materials?: BookMaterialOptions): void {
+    this.sheetPool.clearHoverPeel();
     this.materialsOptions = materials ?? {};
     this.coverMesh.applyMaterials(materials);
     this.stackMesh.setDimensions(
@@ -165,10 +181,99 @@ export class BookRig {
   }
 
   updatePhysics(physics?: PhysicsOptions): void {
+    this.physicsOptions = physics;
     this.sheetPool.setPhysics(physics);
   }
 
+  setBookplate(bookplate?: BookplateOptions): void {
+    this.coverMesh.setBookplate(bookplate);
+  }
+
+  setBookmarkedPage(page: number | null): void {
+    const prev = this.bookmarkedPage;
+    this.bookmarkedPage = page;
+    const spread = this.stateModel.getSpreadInfo();
+    this.ribbonMesh.setBookmarkState(page, spread.visiblePages);
+    if (page !== null && page !== prev) {
+      this.ribbonMesh.triggerImpulse(this.stateModel.getDirection() === 'rtl' ? -0.8 : 0.8);
+    }
+  }
+
+  isAnimating(): boolean {
+    return this.sheetPool.isAnimating() || this.ribbonMesh.isAnimating();
+  }
+
+  setHoverPeel(direction: FlipDirection | null, corner?: CornerId): void {
+    if (!direction || this.activeDragTurnId !== null || this.sheetPool.hasActiveTurns()) {
+      this.sheetPool.setHoverPeel(null);
+      return;
+    }
+
+    const current = this.stateModel.getSpreadInfo();
+    const targetSpread =
+      direction === 'forward' ? current.spreadIndex + 1 : current.spreadIndex - 1;
+    if (targetSpread < 0 || targetSpread >= current.totalSpreads) {
+      this.sheetPool.setHoverPeel(null);
+      return;
+    }
+
+    const coverTurnSide = this.getCoverTurnSide(current.spreadIndex, targetSpread);
+    if (coverTurnSide !== null) {
+      this.sheetPool.setHoverPeel(null);
+      return;
+    }
+
+    const isRtl = this.stateModel.getDirection() === 'rtl';
+    const frontPage =
+      direction === 'forward'
+        ? isRtl
+          ? current.physicalLeftPage
+          : current.physicalRightPage
+        : isRtl
+          ? current.physicalRightPage
+          : current.physicalLeftPage;
+
+    if (frontPage === null) {
+      this.sheetPool.setHoverPeel(null);
+      return;
+    }
+    const frontTex = this.getTexture(frontPage);
+    if (!frontTex) {
+      this.sheetPool.setHoverPeel(null);
+      return;
+    }
+
+    const targetInfo = this.stateModel.getSpreadByIndex(targetSpread);
+    const backPage =
+      direction === 'forward'
+        ? isRtl
+          ? targetInfo.physicalRightPage
+          : targetInfo.physicalLeftPage
+        : isRtl
+          ? targetInfo.physicalLeftPage
+          : targetInfo.physicalRightPage;
+
+    const verticalBias =
+      corner === 'top-left' || corner === 'top-right'
+        ? -0.9
+        : corner === 'bottom-left' || corner === 'bottom-right'
+          ? 0.9
+          : 0.55;
+
+    this.sheetPool.setHoverPeel({
+      direction,
+      toSpread: targetSpread,
+      sideSign: this.getTurningSideSign(direction),
+      verticalBias,
+      frontPage,
+      backPage,
+      frontTex,
+      backTex: this.getTexture(backPage),
+    });
+  }
+
   syncStateConfiguration(): void {
+    this.sheetPool.clearHoverPeel();
     this.coverMesh.setDirection(this.stateModel.getDirection());
     this.continuousSpread = this.stateModel.getSpreadInfo().spreadIndex;
     this.targetSpreadIndex = this.continuousSpread;
@@ -190,7 +295,7 @@ export class BookRig {
     if (this.stateModel.getShowCover()) {
       if (pageIndex === 0) {
         this.coverMesh.setCoverArtworkTexture('front', texture);
-      } else if (pageIndex === 1) {
+      } else if (pageIndex === 1 && totalPages > 2) {
         this.coverMesh.setInnerPageTexture('front', texture);
       }
       if (totalPages >= 2 && totalPages % 2 === 0 && pageIndex === totalPages - 1) {
@@ -206,6 +311,8 @@ export class BookRig {
 
   clearTextures(): void {
     this.textures.clear();
+    this.coverMesh.setCoverArtworkTexture('front', null);
+    this.coverMesh.setCoverArtworkTexture('back', null);
     this.coverMesh.setInnerPageTexture('front', null);
     this.coverMesh.setInnerPageTexture('back', null);
     this.syncRestingSpreadTextures();
@@ -224,7 +331,7 @@ export class BookRig {
     return direction === 'forward' ? -1 : 1;
   }
 
-  beginDrag(direction: FlipDirection, corner: CornerId): boolean {
+  beginDrag(direction: FlipDirection, corner: CornerId, initialProgress = 0.02): boolean {
     if (this.activeDragTurnId !== null || this.sheetPool.hasActiveTurns()) return false;
     const current = this.stateModel.getSpreadInfo();
     const targetSpreadIndex =
@@ -247,7 +354,7 @@ export class BookRig {
       corner,
       verticalBias,
       mode: 'drag',
-      initialProgress: 0.02,
+      initialProgress: Math.min(0.95, Math.max(0.01, initialProgress)),
       targetProgress: 1,
     });
 
@@ -434,6 +541,12 @@ export class BookRig {
           }
         : undefined;
 
+    const coverFlex = this.materialsOptions.boardFlexibility;
+    const stiffnessOverride =
+      coverTurnSide !== null && !isHardcover && coverFlex !== undefined
+        ? Math.min(0.95, Math.max(0.08, 1 - coverFlex))
+        : undefined;
+
     this.pendingFlipCount += 1;
     this.ribbonMesh.triggerImpulse(sideSign);
 
@@ -458,6 +571,7 @@ export class BookRig {
       delaySeconds: params.delaySeconds,
       renderMesh: !(coverTurnSide !== null && isHardcover),
       coverSurface,
+      stiffnessOverride,
       frontPage,
       backPage,
       frontTex: this.getTexture(frontPage),
@@ -605,6 +719,19 @@ export class BookRig {
         leftPage = isLtr ? newestTo.physicalLeftPage : oldestFrom.physicalLeftPage;
         rightPage = isLtr ? oldestFrom.physicalRightPage : newestTo.physicalRightPage;
       }
+    } else {
+      const hover = this.sheetPool.getVisibleHoverPeel();
+      if (hover) {
+        const hoverTo = this.stateModel.getSpreadByIndex(hover.toSpread);
+        const isLtr = this.stateModel.getDirection() === 'ltr';
+        if (hover.direction === 'forward') {
+          if (isLtr) rightPage = hoverTo.physicalRightPage;
+          else leftPage = hoverTo.physicalLeftPage;
+        } else {
+          if (isLtr) leftPage = hoverTo.physicalLeftPage;
+          else rightPage = hoverTo.physicalRightPage;
+        }
+      }
     }
 
     return { leftPage, rightPage };
@@ -617,11 +744,15 @@ export class BookRig {
       maxThickness: this.materialsOptions.maxThickness,
     });
 
+    const isSingle = this.stateModel.getMode() === 'single';
+    const isRtl = this.stateModel.getDirection() === 'rtl';
+    this.coverMesh.setSinglePageMode(isSingle);
+
     const openFactor = this.stateModel.getOpenFactor(this.continuousSpread);
     const totalSpreads = this.stateModel.getTotalSpreads();
 
     const closedSide: 'front' | 'back' | 'none' =
-      !this.stateModel.getShowCover() || this.stateModel.getMode() === 'single'
+      !this.stateModel.getShowCover() || isSingle
         ? 'none'
         : this.continuousSpread < 1
           ? 'front'
@@ -635,11 +766,16 @@ export class BookRig {
     const showLeftTop = openFactor > 0.02 && leftPage !== null;
     const showRightTop = openFactor > 0.02 && rightPage !== null;
 
+    const stackLeftH = isSingle ? (isRtl ? heights.blockThickness : 0) : heights.leftHeight;
+    const stackRightH = isSingle ? (isRtl ? 0 : heights.blockThickness) : heights.rightHeight;
+    const stackLeftSheets = isSingle ? (isRtl ? Math.max(1, dist.totalSheets) : 0) : dist.leftSheets;
+    const stackRightSheets = isSingle ? (isRtl ? 0 : Math.max(1, dist.totalSheets)) : dist.rightSheets;
+
     this.stackMesh.updateStacks(
-      heights.leftHeight,
-      heights.rightHeight,
-      dist.leftSheets,
-      dist.rightSheets,
+      stackLeftH,
+      stackRightH,
+      stackLeftSheets,
+      stackRightSheets,
       showLeftTop,
       showRightTop,
     );
@@ -682,7 +818,10 @@ export class BookRig {
     const showBackInner = hasHardcoverBackTurn && openFactor > 0.2;
     this.coverMesh.setInnerPageVisibility(showFrontInner, showBackInner);
 
-    this.stackMesh.setOpenFactor(openFactor);
+    const spreadInfo = this.stateModel.getSpreadInfo();
+    this.ribbonMesh.setBookmarkState(this.bookmarkedPage, spreadInfo.visiblePages);
+
+    this.stackMesh.setOpenFactor(openFactor, isSingle);
     this.coverMesh.updateKinematics(openFactor, closedSide, heights.blockThickness);
     this.stackMesh.setTopPageTextures(this.getTexture(leftPage), this.getTexture(rightPage));
   }
@@ -698,11 +837,12 @@ export class BookRig {
     const spread = this.stateModel.getSpreadInfo();
     const mode = this.stateModel.getMode();
 
-    const closedShift = (1 - openFactor) * (this.pageWidth * 0.5);
+    const overhang = this.coverMesh.getBoardOverhang();
+    const closedShift = (1 - openFactor) * ((this.pageWidth + overhang) * 0.5);
     let centerX = 0;
 
     if (mode === 'single') {
-      centerX = isRtl ? -this.pageWidth * 0.5 : this.pageWidth * 0.5;
+      centerX = isRtl ? -(this.pageWidth + overhang) * 0.5 : (this.pageWidth + overhang) * 0.5;
     } else if (this.stateModel.getShowCover()) {
       if (spread.isClosedFront || this.continuousSpread < 0.5) {
         centerX = (isRtl ? -1 : 1) * closedShift;
@@ -711,10 +851,9 @@ export class BookRig {
       }
     }
 
-    const overhang = this.coverMesh.getBoardOverhang();
     const totalWidth =
       mode === 'single'
-        ? this.pageWidth + overhang * 2
+        ? this.pageWidth + overhang * 1.5
         : (this.pageWidth + overhang) * (1 + openFactor);
 
     const dist = this.stateModel.getSheetDistribution(this.continuousSpread);
@@ -734,6 +873,48 @@ export class BookRig {
 
   getPageDimensions(): { width: number; height: number } {
     return { width: this.pageWidth, height: this.pageHeight };
+  }
+
+  getSideOverlayMetrics(side: 'left' | 'right'): SideOverlayMetrics {
+    const halfH = this.pageHeight * 0.5;
+    const openFactor = this.stateModel.getOpenFactor(this.continuousSpread);
+    const dist = this.stateModel.getSheetDistribution(this.continuousSpread);
+    const heights = computeStackHeights(dist.totalSheets, dist.leftSheets, {
+      minThickness: this.materialsOptions.minThickness,
+      maxThickness: this.materialsOptions.maxThickness,
+    });
+    const mode = this.stateModel.getMode();
+
+    if (this.stateModel.getShowCover() && mode !== 'single' && openFactor < 0.05) {
+      const y = this.coverMesh.getClosedSurfaceY(heights.blockThickness);
+      const overhang = this.coverMesh.getBoardOverhang();
+      if (side === 'left') {
+        return {
+          y,
+          minX: -(this.pageWidth + overhang + 0.001),
+          maxX: -0.001,
+          halfH: halfH + overhang,
+        };
+      }
+      return {
+        y,
+        minX: 0.001,
+        maxX: this.pageWidth + overhang + 0.001,
+        halfH: halfH + overhang,
+      };
+    }
+
+    if (mode === 'single') {
+      const y = this.coverMesh.getBoardThickness() + heights.blockThickness + 0.0015;
+      return side === 'left'
+        ? { y, minX: -this.pageWidth, maxX: 0, halfH }
+        : { y, minX: 0, maxX: this.pageWidth, halfH };
+    }
+
+    const y = (side === 'left' ? this.stackMesh.getLeftTopY() : this.stackMesh.getRightTopY()) + 0.0012;
+    return side === 'left'
+      ? { y, minX: -this.pageWidth, maxX: 0, halfH }
+      : { y, minX: 0, maxX: this.pageWidth, halfH };
   }
 
   getActiveStackPlaneY(): number {

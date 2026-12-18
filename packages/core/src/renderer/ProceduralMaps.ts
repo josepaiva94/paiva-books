@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { PaivaBookBranding } from '../types/branding';
+import type { BookplateOptions, PaivaBookBranding } from '../types/branding';
 import type {
   CoverFinishPreset,
   EndpaperConfig,
@@ -31,38 +31,17 @@ export interface CoverFinishTextures {
   dispose: () => void;
 }
 
-export function createCoverFinishTextures(
-  finish: CoverFinishPreset = 'matte',
-): CoverFinishTextures {
-  const size = 256;
-  const disposables: THREE.Texture[] = [];
+const cachedFinishMaps = new Map<
+  'linen' | 'leather',
+  { normalData: Uint8Array; roughData: Uint8Array }
+>();
 
-  if (finish === 'glossy') {
-    return {
-      roughnessMap: null,
-      normalMap: null,
-      roughness: 0.42,
-      metalness: 0.04,
-      clearcoat: 0.28,
-      clearcoatRoughness: 0.44,
-      specularIntensity: 0.4,
-      dispose: () => {},
-    };
-  }
-
-  if (finish === 'matte' || finish === 'custom') {
-    const isMatte = finish === 'matte';
-    return {
-      roughnessMap: null,
-      normalMap: null,
-      roughness: isMatte ? 0.82 : 0.68,
-      metalness: 0.03,
-      clearcoat: 0,
-      clearcoatRoughness: isMatte ? 0.6 : 0.5,
-      specularIntensity: isMatte ? 0.25 : 0.35,
-      dispose: () => {},
-    };
-  }
+function getOrBuildFinishBuffers(
+  finish: 'linen' | 'leather',
+  size: number,
+): { normalData: Uint8Array; roughData: Uint8Array } {
+  const existing = cachedFinishMaps.get(finish);
+  if (existing) return existing;
 
   const heightField = new Float32Array(size * size);
   for (let y = 0; y < size; y++) {
@@ -124,6 +103,46 @@ export function createCoverFinishTextures(
     }
   }
 
+  const result = { normalData, roughData };
+  cachedFinishMaps.set(finish, result);
+  return result;
+}
+
+export function createCoverFinishTextures(
+  finish: CoverFinishPreset = 'matte',
+): CoverFinishTextures {
+  const size = 256;
+  const disposables: THREE.Texture[] = [];
+
+  if (finish === 'glossy') {
+    return {
+      roughnessMap: null,
+      normalMap: null,
+      roughness: 0.42,
+      metalness: 0.04,
+      clearcoat: 0.28,
+      clearcoatRoughness: 0.44,
+      specularIntensity: 0.4,
+      dispose: () => {},
+    };
+  }
+
+  if (finish === 'matte' || finish === 'custom') {
+    const isMatte = finish === 'matte';
+    return {
+      roughnessMap: null,
+      normalMap: null,
+      roughness: isMatte ? 0.82 : 0.68,
+      metalness: 0.03,
+      clearcoat: 0,
+      clearcoatRoughness: isMatte ? 0.6 : 0.5,
+      specularIntensity: isMatte ? 0.25 : 0.35,
+      dispose: () => {},
+    };
+  }
+
+  const { normalData, roughData } = getOrBuildFinishBuffers(finish, size);
+
   const normalMap = new THREE.DataTexture(normalData, size, size, THREE.RGBAFormat);
   normalMap.wrapS = THREE.RepeatWrapping;
   normalMap.wrapT = THREE.RepeatWrapping;
@@ -152,9 +171,113 @@ export function createCoverFinishTextures(
   };
 }
 
-export function createEndpaperTexture(config?: EndpaperConfig): THREE.Texture | null {
-  const size = 256;
-  const canvas = createCanvas(size, size);
+export function createFoilAlbedoTexture(
+  baseColor: string,
+  foilColor: string,
+  foilMask: TextureInput,
+  onReady?: () => void,
+): THREE.Texture | null {
+  const canvas = createCanvas(256, 360);
+  if (!canvas) return null;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = baseColor;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+
+  const baseThree = new THREE.Color(baseColor);
+  const foilThree = new THREE.Color(foilColor);
+  const baseR = Math.round(baseThree.r * 255);
+  const baseG = Math.round(baseThree.g * 255);
+  const baseB = Math.round(baseThree.b * 255);
+  const foilR = Math.round(foilThree.r * 255);
+  const foilG = Math.round(foilThree.g * 255);
+  const foilB = Math.round(foilThree.b * 255);
+
+  const applyMaskSource = (src: CanvasImageSource, srcW: number, srcH: number) => {
+    const w = Math.max(1, Math.min(1024, Math.round(srcW) || 256));
+    const h = Math.max(1, Math.min(1024, Math.round(srcH) || 360));
+    canvas.width = w;
+    canvas.height = h;
+    ctx.fillStyle = baseColor;
+    ctx.fillRect(0, 0, w, h);
+
+    const tempCanvas = createCanvas(w, h);
+    const tempCtx = tempCanvas?.getContext('2d');
+    if (!tempCanvas || !tempCtx) return;
+
+    try {
+      tempCtx.drawImage(src, 0, 0, w, h);
+      const maskPixels = tempCtx.getImageData(0, 0, w, h).data;
+      const out = ctx.createImageData(w, h);
+      const outData = out.data;
+      for (let i = 0; i < maskPixels.length; i += 4) {
+        const lum =
+          ((maskPixels[i] ?? 0) * 0.299 +
+            (maskPixels[i + 1] ?? 0) * 0.587 +
+            (maskPixels[i + 2] ?? 0) * 0.114) /
+          255;
+        const alpha = (maskPixels[i + 3] ?? 255) / 255;
+        const t = Math.min(1, Math.max(0, lum * alpha));
+        outData[i] = Math.round(baseR + (foilR - baseR) * t);
+        outData[i + 1] = Math.round(baseG + (foilG - baseG) * t);
+        outData[i + 2] = Math.round(baseB + (foilB - baseB) * t);
+        outData[i + 3] = 255;
+      }
+      ctx.putImageData(out, 0, 0);
+      texture.needsUpdate = true;
+      onReady?.();
+    } catch {
+      // Leave baseColor if mask source is cross-origin tainted
+    }
+  };
+
+  if (typeof foilMask === 'string') {
+    if (typeof Image !== 'undefined') {
+      const img = new Image();
+      if (!foilMask.startsWith('data:') && !foilMask.startsWith('blob:')) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.onload = () => applyMaskSource(img, img.naturalWidth || 256, img.naturalHeight || 360);
+      img.src = foilMask;
+    }
+  } else if (typeof ImageBitmap !== 'undefined' && foilMask instanceof ImageBitmap) {
+    applyMaskSource(foilMask, foilMask.width, foilMask.height);
+  } else if (typeof HTMLImageElement !== 'undefined' && foilMask instanceof HTMLImageElement) {
+    if (foilMask.complete && foilMask.naturalWidth > 0) {
+      applyMaskSource(foilMask, foilMask.naturalWidth, foilMask.naturalHeight);
+    } else {
+      foilMask.addEventListener(
+        'load',
+        () =>
+          applyMaskSource(
+            foilMask,
+            foilMask.naturalWidth || 256,
+            foilMask.naturalHeight || 360,
+          ),
+        { once: true },
+      );
+    }
+  } else {
+    const c = foilMask as HTMLCanvasElement;
+    applyMaskSource(c, c.width, c.height);
+  }
+
+  return texture;
+}
+
+export function createEndpaperTexture(
+  config?: EndpaperConfig,
+  bookplate?: BookplateOptions,
+): THREE.Texture | null {
+  const hasBookplate = Boolean(bookplate?.enabled);
+  const size = hasBookplate ? 512 : 256;
+  const height = hasBookplate ? 680 : 256;
+  const canvas = createCanvas(size, height);
   if (!canvas) return null;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
@@ -164,12 +287,12 @@ export function createEndpaperTexture(config?: EndpaperConfig): THREE.Texture | 
   const pattern = config?.pattern ?? 'marbled';
 
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, size, size);
+  ctx.fillRect(0, 0, size, height);
 
   if (pattern === 'dots') {
     ctx.fillStyle = accent;
     ctx.globalAlpha = 0.28;
-    for (let y = 16; y < size; y += 32) {
+    for (let y = 16; y < height; y += 32) {
       for (let x = 16; x < size; x += 32) {
         ctx.beginPath();
         ctx.arc(x + ((y / 32) % 2 === 0 ? 0 : 16), y, 3, 0, Math.PI * 2);
@@ -183,11 +306,13 @@ export function createEndpaperTexture(config?: EndpaperConfig): THREE.Texture | 
     for (let i = 0; i <= size; i += 24) {
       ctx.beginPath();
       ctx.moveTo(i, 0);
-      ctx.lineTo(i, size);
+      ctx.lineTo(i, height);
       ctx.stroke();
+    }
+    for (let j = 0; j <= height; j += 24) {
       ctx.beginPath();
-      ctx.moveTo(0, i);
-      ctx.lineTo(size, i);
+      ctx.moveTo(0, j);
+      ctx.lineTo(size, j);
       ctx.stroke();
     }
   } else if (pattern === 'linen') {
@@ -196,20 +321,23 @@ export function createEndpaperTexture(config?: EndpaperConfig): THREE.Texture | 
     for (let i = 0; i < size; i += 4) {
       ctx.beginPath();
       ctx.moveTo(i, 0);
-      ctx.lineTo(i, size);
+      ctx.lineTo(i, height);
       ctx.stroke();
+    }
+    for (let j = 0; j < height; j += 4) {
       ctx.beginPath();
-      ctx.moveTo(0, i);
-      ctx.lineTo(size, i);
+      ctx.moveTo(0, j);
+      ctx.lineTo(size, j);
       ctx.stroke();
     }
   } else if (pattern === 'marbled') {
     ctx.strokeStyle = accent;
-    for (let row = 0; row < 28; row++) {
+    const rows = Math.round((height / 256) * 28);
+    for (let row = 0; row < rows; row++) {
       ctx.globalAlpha = 0.1 + (row % 3) * 0.06;
       ctx.lineWidth = 1.5 + (row % 4);
       ctx.beginPath();
-      const baseY = (row / 28) * size;
+      const baseY = (row / rows) * height;
       for (let x = 0; x <= size; x += 8) {
         const y =
           baseY +
@@ -223,11 +351,48 @@ export function createEndpaperTexture(config?: EndpaperConfig): THREE.Texture | 
   }
 
   ctx.globalAlpha = 1;
+
+  if (bookplate?.enabled) {
+    const cardW = Math.round(size * 0.64);
+    const cardH = Math.round(height * 0.42);
+    const cardX = Math.round((size - cardW) / 2);
+    const cardY = Math.round((height - cardH) / 2);
+
+    ctx.fillStyle = '#fcfaf4';
+    ctx.fillRect(cardX, cardY, cardW, cardH);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 3;
+    ctx.strokeRect(cardX + 8, cardY + 8, cardW - 16, cardH - 16);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(cardX + 14, cardY + 14, cardW - 28, cardH - 28);
+
+    ctx.fillStyle = accent;
+    ctx.textAlign = 'center';
+    ctx.font = '600 13px system-ui, sans-serif';
+    ctx.fillText('EX LIBRIS', size / 2, cardY + 52);
+
+    if (bookplate.title) {
+      ctx.fillStyle = '#1e293b';
+      ctx.font = 'bold 22px Georgia, serif';
+      ctx.fillText(bookplate.title.slice(0, 26), size / 2, cardY + cardH * 0.46, cardW - 48);
+    }
+    if (bookplate.subtitle) {
+      ctx.fillStyle = '#475569';
+      ctx.font = 'italic 16px Georgia, serif';
+      ctx.fillText(bookplate.subtitle.slice(0, 32), size / 2, cardY + cardH * 0.64, cardW - 48);
+    }
+    if (bookplate.publisher) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = '600 13px system-ui, sans-serif';
+      ctx.fillText(bookplate.publisher.slice(0, 32), size / 2, cardY + cardH - 34, cardW - 48);
+    }
+  }
+
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  if (config?.repeat) {
+  if (config?.repeat && !hasBookplate) {
     texture.repeat.set(config.repeat[0], config.repeat[1]);
   }
   texture.needsUpdate = true;
@@ -251,16 +416,26 @@ export function createDeskSurfaceTexture(
 
   if (surface === 'wood') {
     for (let y = 0; y < size; y += 2) {
-      const wave = Math.sin(y * 0.04) * 0.5 + Math.cos(y * 0.13) * 0.5;
-      ctx.fillStyle = wave > 0 ? 'rgba(42, 24, 10, 0.08)' : 'rgba(255, 226, 185, 0.05)';
+      const wave =
+        Math.sin(y * 0.032) * 0.45 +
+        Math.cos(y * 0.11 + Math.sin(y * 0.015) * 2.2) * 0.35 +
+        (hash2d(y, 19) - 0.5) * 0.35;
+      ctx.fillStyle = wave > 0 ? 'rgba(42, 24, 10, 0.07)' : 'rgba(255, 226, 185, 0.045)';
       ctx.fillRect(0, y, size, 2);
     }
+    for (let i = 0; i < 420; i++) {
+      const x = hash2d(i, 7) * size;
+      const y = hash2d(i, 11) * size;
+      const len = 18 + hash2d(i, 13) * 56;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(28, 16, 8, 0.05)' : 'rgba(255, 232, 200, 0.03)';
+      ctx.fillRect(x, y, len, 1);
+    }
   } else if (surface === 'slate') {
-    for (let i = 0; i < 600; i++) {
+    for (let i = 0; i < 750; i++) {
       const x = hash2d(i, 1) * size;
       const y = hash2d(i, 2) * size;
-      const r = 4 + hash2d(i, 3) * 20;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.02)' : 'rgba(0,0,0,0.06)';
+      const r = 3 + hash2d(i, 3) * 18;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.065)';
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
@@ -283,7 +458,7 @@ export function createDeskSurfaceTexture(
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(3, 3);
+  texture.repeat.set(8, 8);
   texture.needsUpdate = true;
   return texture;
 }

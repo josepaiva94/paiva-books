@@ -16,8 +16,10 @@ export class LightingRig {
   private readonly deskMaterial: THREE.MeshStandardMaterial;
   private readonly groundMesh: THREE.Mesh;
   private deskTexture: THREE.Texture | null = null;
+  private readonly onTextureLoaded?: () => void;
 
-  constructor(resolvedTheme: ResolvedPaivaBookTheme) {
+  constructor(resolvedTheme: ResolvedPaivaBookTheme, onTextureLoaded?: () => void) {
+    this.onTextureLoaded = onTextureLoaded;
     this.ambientLight = new THREE.AmbientLight('#ffffff', 0.55);
 
     this.keyLight = new THREE.DirectionalLight('#fffdf8', 1.35);
@@ -94,7 +96,7 @@ export class LightingRig {
 
     if (theme.backdrop.type === 'desk') {
       const tex = theme.backdrop.texture
-        ? loadTextureInput(theme.backdrop.texture, true)
+        ? loadTextureInput(theme.backdrop.texture, true, () => this.onTextureLoaded?.())
         : createDeskSurfaceTexture(theme.backdrop.surface, theme.backdrop.tint);
       this.deskTexture = tex;
       this.deskMaterial.map = tex;
@@ -105,6 +107,15 @@ export class LightingRig {
       this.shadowMaterial.opacity = theme.preset === 'dark' ? 0.36 : 0.22;
       this.groundMesh.material = this.shadowMaterial;
     }
+  }
+
+  fitShadowFrustum(pageWidth: number, pageHeight: number): void {
+    const halfSpan = Math.max(2.2, Math.max(pageWidth * 1.45, pageHeight * 0.95) + 0.6);
+    this.keyLight.shadow.camera.left = -halfSpan;
+    this.keyLight.shadow.camera.right = halfSpan;
+    this.keyLight.shadow.camera.top = halfSpan;
+    this.keyLight.shadow.camera.bottom = -halfSpan;
+    this.keyLight.shadow.camera.updateProjectionMatrix();
   }
 
   dispose(): void {

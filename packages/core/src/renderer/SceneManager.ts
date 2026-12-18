@@ -30,8 +30,11 @@ export class SceneManager {
   private renderer: THREE.WebGLRenderer | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private envTexture: THREE.Texture | null = null;
+  private defaultEnvRT: THREE.WebGLRenderTarget | null = null;
   private rafId: number | null = null;
   private lastTimeMs = 0;
+  private dirty = true;
+  private setContainerPosition = false;
   private contextLost = false;
   private disposed = false;
 
@@ -44,7 +47,7 @@ export class SceneManager {
   private readonly onContextRestored = () => {
     this.contextLost = false;
     this.resize();
-    this.startLoop();
+    this.requestRender();
   };
 
   private readonly onVisibilityChange = () => {
@@ -53,7 +56,7 @@ export class SceneManager {
       this.stopLoop();
     } else if (!this.contextLost && !this.disposed) {
       this.lastTimeMs = performance.now();
-      this.startLoop();
+      this.requestRender();
     }
   };
 
@@ -66,17 +69,26 @@ export class SceneManager {
     this.onResize = options.onResize;
 
     this.scene = new THREE.Scene();
-    this.lightingRig = new LightingRig(options.resolvedTheme);
+    this.lightingRig = new LightingRig(options.resolvedTheme, () => this.requestRender());
     this.scene.add(this.lightingRig.group, this.bookRig.group);
 
+    if (!this.container.style.position) {
+      const computedPos =
+        typeof window !== 'undefined' ? window.getComputedStyle?.(this.container)?.position : undefined;
+      if (!computedPos || computedPos === 'static') {
+        this.container.style.position = 'relative';
+        this.setContainerPosition = true;
+      }
+    }
+
     this.canvas = document.createElement('canvas');
+    this.canvas.style.position = 'absolute';
+    this.canvas.style.inset = '0';
     this.canvas.style.width = '100%';
     this.canvas.style.height = '100%';
     this.canvas.style.display = 'block';
     this.canvas.setAttribute('data-pb-canvas', '');
     this.container.appendChild(this.canvas);
-
-    this.applyStageBackdrop(options.resolvedTheme);
 
     try {
       this.renderer = new THREE.WebGLRenderer({
@@ -88,16 +100,19 @@ export class SceneManager {
       this.renderer.setPixelRatio(
         Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, this.maxPixelRatio),
       );
-      this.renderer.toneMapping = THREE.NoToneMapping;
+      this.renderer.toneMapping = THREE.NeutralToneMapping;
       this.renderer.toneMappingExposure = 1.0;
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       this.renderer.shadowMap.enabled = true;
-      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.renderer.shadowMap.type = THREE.PCFShadowMap;
+      this.defaultEnvRT = this.createStudioEnvironment(this.renderer);
     } catch (err) {
       const error =
         err instanceof Error ? err : new Error('WebGL2 rendering context unavailable.');
       options.onWebGLError?.(error);
     }
+
+    this.applyStageBackdrop(options.resolvedTheme);
 
     this.canvas.addEventListener('webglcontextlost', this.onContextLost);
     this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
@@ -113,7 +128,39 @@ export class SceneManager {
 
     this.resize(true);
     if (this.renderer) {
-      this.startLoop();
+      this.requestRender();
+    }
+  }
+
+  private createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget | null {
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color('#d8dde6');
+      const panelGeo = new THREE.PlaneGeometry(6, 4);
+      const topMat = new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide });
+      const topPanel = new THREE.Mesh(panelGeo, topMat);
+      topPanel.position.set(0, 4, 0);
+      topPanel.rotation.x = Math.PI / 2;
+
+      const sideMat = new THREE.MeshBasicMaterial({ color: '#f8f4ec', side: THREE.DoubleSide });
+      const leftPanel = new THREE.Mesh(panelGeo, sideMat);
+      leftPanel.position.set(-4, 2, 1);
+      leftPanel.rotation.y = Math.PI / 2;
+
+      const rightPanel = new THREE.Mesh(panelGeo, sideMat);
+      rightPanel.position.set(4, 2, 1);
+      rightPanel.rotation.y = -Math.PI / 2;
+
+      envScene.add(topPanel, leftPanel, rightPanel);
+      const rt = pmrem.fromScene(envScene, 0.04);
+      panelGeo.dispose();
+      topMat.dispose();
+      sideMat.dispose();
+      pmrem.dispose();
+      return rt;
+    } catch {
+      return null;
     }
   }
 
@@ -131,9 +178,18 @@ export class SceneManager {
     return Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
   }
 
+  requestRender(): void {
+    if (this.disposed || this.contextLost) return;
+    this.dirty = true;
+    if (this.renderer && this.rafId === null) {
+      this.startLoop();
+    }
+  }
+
   applyTheme(resolvedTheme: ResolvedPaivaBookTheme): void {
     this.lightingRig.applyTheme(resolvedTheme);
     this.applyStageBackdrop(resolvedTheme);
+    this.requestRender();
   }
 
   private applyStageBackdrop(theme: ResolvedPaivaBookTheme): void {
@@ -141,7 +197,8 @@ export class SceneManager {
     this.envTexture?.dispose();
     this.envTexture = null;
     this.scene.background = null;
-    this.scene.environment = null;
+    this.scene.environment = this.defaultEnvRT?.texture ?? null;
+    this.scene.environmentIntensity = this.defaultEnvRT ? 0.42 : 1.0;
 
     if (backdrop.type === 'solid') {
       this.container.style.background = backdrop.color;
@@ -151,11 +208,17 @@ export class SceneManager {
       this.container.style.background = theme.tokens.bgStage;
       const loader = new THREE.TextureLoader();
       this.envTexture = loader.load(backdrop.url, (tex) => {
+        if (this.disposed) {
+          tex.dispose();
+          return;
+        }
         tex.mapping = THREE.EquirectangularReflectionMapping;
         tex.colorSpace = THREE.SRGBColorSpace;
         this.scene.background = tex;
         this.scene.environment = tex;
+        this.scene.environmentIntensity = 1.0;
         this.scene.backgroundBlurriness = backdrop.backgroundBlurriness ?? 0.25;
+        this.requestRender();
       });
     } else {
       this.container.style.background =
@@ -168,6 +231,8 @@ export class SceneManager {
     const width = this.container.clientWidth || 800;
     const height = this.container.clientHeight || 600;
     this.onResize?.(width, height);
+    const dims = this.bookRig.getPageDimensions();
+    this.lightingRig.fitShadowFrustum(dims.width, dims.height);
     this.cameraRig.setViewport(width, height);
     this.cameraRig.update(0, this.bookRig.getFramingMetrics(), immediateCamera);
 
@@ -179,18 +244,20 @@ export class SceneManager {
       this.renderer.setPixelRatio(dpr);
       this.renderer.setSize(width, height, false);
     }
+    this.requestRender();
   }
 
   private startLoop(): void {
     if (this.rafId !== null || this.disposed || !this.renderer) return;
     this.lastTimeMs = performance.now();
     const tick = (nowMs: number) => {
+      this.rafId = null;
       if (this.disposed || this.contextLost) {
-        this.rafId = null;
         return;
       }
       const dt = Math.min(0.05, Math.max(0.001, (nowMs - this.lastTimeMs) / 1000));
       this.lastTimeMs = nowMs;
+      this.dirty = false;
 
       this.bookRig.update(dt);
       this.cameraRig.update(dt, this.bookRig.getFramingMetrics(), false);
@@ -200,7 +267,9 @@ export class SceneManager {
         this.container.clientHeight || 600,
       );
 
-      this.rafId = requestAnimationFrame(tick);
+      if (this.dirty || this.bookRig.isAnimating() || !this.cameraRig.isSettled()) {
+        this.rafId = requestAnimationFrame(tick);
+      }
     };
     this.rafId = requestAnimationFrame(tick);
   }
@@ -227,6 +296,8 @@ export class SceneManager {
 
     this.envTexture?.dispose();
     this.envTexture = null;
+    this.defaultEnvRT?.dispose();
+    this.defaultEnvRT = null;
     this.lightingRig.dispose();
     this.bookRig.dispose();
 
@@ -236,6 +307,10 @@ export class SceneManager {
     }
     if (this.canvas.parentElement === this.container) {
       this.container.removeChild(this.canvas);
+    }
+    if (this.setContainerPosition) {
+      this.container.style.position = '';
+      this.setContainerPosition = false;
     }
   }
 }

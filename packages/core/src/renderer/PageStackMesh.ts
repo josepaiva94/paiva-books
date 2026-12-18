@@ -46,12 +46,12 @@ export class PageStackMesh {
     this.pageHeight = pageHeight;
     this.boardThickness = boardThickness;
 
-    this.blockGeometry = new THREE.BoxGeometry(1, 1, 1);
+    this.blockGeometry = new THREE.BoxGeometry(1, 1, 1, 24, 1, 1);
     this.leftTopGeometry = createSheetUnitGeometry(48, 8, true);
     this.rightTopGeometry = createSheetUnitGeometry(48, 8, false);
 
-    this.leftEdgeHandle = createPageEdgeMaterial(edgeOptions, 24);
-    this.rightEdgeHandle = createPageEdgeMaterial(edgeOptions, 24);
+    this.leftEdgeHandle = createPageEdgeMaterial(edgeOptions, 24, -1);
+    this.rightEdgeHandle = createPageEdgeMaterial(edgeOptions, 24, 1);
     this.innerBlockMaterial = new THREE.MeshStandardMaterial({
       color: paperOptions?.tint ?? '#fcfaf5',
       roughness: 0.88,
@@ -172,10 +172,14 @@ export class PageStackMesh {
     this.rightTopUniforms.uMapFront.value = rightTex ?? fallback;
   }
 
-  setOpenFactor(openFactor: number): void {
-    const h = 0.015 * Math.min(1, Math.max(0, openFactor * 1.4));
+  setOpenFactor(openFactor: number, singlePageMode = false): void {
+    const h = singlePageMode
+      ? 0.006
+      : 0.015 * Math.min(1, Math.max(0, openFactor * 1.4));
     this.leftTopUniforms.uGutterHeight.value = h;
     this.rightTopUniforms.uGutterHeight.value = h;
+    this.leftEdgeHandle.uniforms.uGutterHeight.value = h;
+    this.rightEdgeHandle.uniforms.uGutterHeight.value = h;
   }
 
   applyPaperOptions(paperOptions?: PaperMaterialOptions): void {
@@ -239,6 +243,9 @@ export class PageStackMesh {
 
     const leftY = this.getLeftTopY() + 0.0012;
     const rightY = this.getRightTopY() + 0.0012;
+
+    this.leftEdgeHandle.uniforms.uBlockHeight.value = Math.max(0.001, this.leftHeight);
+    this.rightEdgeHandle.uniforms.uBlockHeight.value = Math.max(0.001, this.rightHeight);
 
     this.leftTopUniforms.uStackLeftY.value = leftY;
     this.leftTopUniforms.uStackRightY.value = rightY;

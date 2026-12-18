@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LIGHTING_PRESETS, resolveTheme } from '../src/branding/themeDefaults';
 import { BookStateModel } from '../src/engine/BookState';
 import { BookRig } from '../src/renderer/BookRig';
@@ -657,5 +657,189 @@ describe('CoverMesh & BookRig kinematics', () => {
 
       rig.dispose();
     }
+  });
+
+  it('hides inactive cover board and stack block in single-page mode for LTR and RTL and restores in double mode', () => {
+    for (const direction of ['ltr', 'rtl'] as const) {
+      const state = new BookStateModel({ pageCount: 6, showCover: true, mode: 'double', direction });
+      const rig = new BookRig(state, 1 / 1.4, { binding: 'hardcover' });
+
+      const frontBoard = rig.group.getObjectByName('frontBoard') as THREE.Mesh;
+      const leftBlock = rig.group.getObjectByName('leftBlock') as THREE.Mesh;
+      const rightBlock = rig.group.getObjectByName('rightBlock') as THREE.Mesh;
+
+      state.setMode('single');
+      rig.syncStateConfiguration();
+
+      expect(frontBoard.visible).toBe(false);
+      if (direction === 'ltr') {
+        expect(leftBlock.visible).toBe(false);
+        expect(rightBlock.visible).toBe(true);
+      } else {
+        expect(leftBlock.visible).toBe(true);
+        expect(rightBlock.visible).toBe(false);
+      }
+
+      state.setMode('double');
+      rig.syncStateConfiguration();
+      expect(frontBoard.visible).toBe(true);
+
+      rig.dispose();
+    }
+  });
+
+  it('anchors RibbonMesh at top headband (-pageHeight/2) and updates visibility via setBookmarkState', () => {
+    const ribbon = new RibbonMesh(pageWidth, pageHeight, { enabled: false, color: '#b91c1c' });
+    expect(ribbon.group.visible).toBe(false);
+
+    ribbon.setBookmarkState(2, [1, 2]);
+    ribbon.update(1 / 60, 0.05, 1);
+    expect(ribbon.group.visible).toBe(true);
+    expect(ribbon.group.position.z).toBeCloseTo(-pageHeight * 0.5, 5);
+    expect(ribbon.group.position.y).toBeCloseTo(0.053, 4);
+
+    ribbon.setBookmarkState(null, [1, 2]);
+    expect(ribbon.group.visible).toBe(false);
+
+    ribbon.dispose();
+  });
+
+  it('supports foilColor albedo compositing, inside-front bookplate endpapers, clearTextures, and getSideOverlayMetrics', () => {
+    const canvasStub = {
+      fillStyle: '',
+      strokeStyle: '',
+      globalAlpha: 1,
+      lineWidth: 1,
+      font: '',
+      textAlign: 'left',
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      arc: vi.fn(),
+      ellipse: vi.fn(),
+      stroke: vi.fn(),
+      fill: vi.fn(),
+      fillText: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      drawImage: vi.fn(),
+      getImageData: (_x: number, _y: number, w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4).fill(255),
+      }),
+      createImageData: (w: number, h: number) => ({
+        data: new Uint8ClampedArray(w * h * 4),
+      }),
+      putImageData: vi.fn(),
+    } as unknown as CanvasRenderingContext2D;
+
+    const getCtxSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(() => canvasStub);
+
+    try {
+      const maskCanvas = document.createElement('canvas');
+      maskCanvas.width = 4;
+      maskCanvas.height = 4;
+
+      const cover = new CoverMesh(pageWidth, pageHeight, {
+        binding: 'hardcover',
+        cover: {
+          color: '#1e293b',
+          foilColor: '#d4af37',
+          foilMaskMap: maskCanvas,
+        },
+      });
+
+      const frontBoard = cover.group.getObjectByName('frontBoard') as THREE.Mesh;
+      const frontOuterMat = (frontBoard.material as THREE.Material[])[3] as THREE.MeshPhysicalMaterial;
+      expect(frontOuterMat.map).not.toBeNull();
+      expect(frontOuterMat.metalness).toBeGreaterThanOrEqual(0.82);
+
+      cover.setBookplate({ enabled: true, placement: 'inside-front', title: 'Ex Libris' });
+      const frontInnerMat = (frontBoard.material as THREE.Material[])[2] as THREE.MeshStandardMaterial;
+      expect(frontInnerMat.map).not.toBeNull();
+      cover.dispose();
+
+      const state = new BookStateModel({ pageCount: 6, showCover: true, direction: 'ltr' });
+      const rig = new BookRig(state, 1 / 1.4, { binding: 'hardcover' });
+      const closedRight = rig.getSideOverlayMetrics('right');
+      expect(closedRight.halfH).toBeGreaterThan(pageHeight * 0.5);
+      expect(closedRight.maxX - closedRight.minX).toBeGreaterThan(pageWidth);
+
+      const pageTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+      rig.setPageTexture(0, pageTex);
+      const rigFrontBoard = rig.group.getObjectByName('frontBoard') as THREE.Mesh;
+      const rigFrontMat = (rigFrontBoard.material as THREE.Material[])[3] as THREE.MeshPhysicalMaterial;
+      expect(rigFrontMat.map).toBe(pageTex);
+
+      rig.clearTextures();
+      expect(rigFrontMat.map).toBeNull();
+
+      rig.jumpToSpread(1, false);
+      const openLeft = rig.getSideOverlayMetrics('left');
+      expect(openLeft.halfH).toBeCloseTo(pageHeight * 0.5, 5);
+      expect(openLeft.maxX).toBe(0);
+      expect(openLeft.minX).toBe(-pageWidth);
+
+      pageTex.dispose();
+      rig.dispose();
+    } finally {
+      getCtxSpy.mockRestore();
+    }
+  });
+
+  it('disables hover peel on closed softcover, settles interior hover peel cleanly, and clears on updateMaterials', () => {
+    const state = new BookStateModel({ pageCount: 6, showCover: true, direction: 'ltr' });
+    const rig = new BookRig(state, 1 / 1.4, { binding: 'softcover' });
+    const tex0 = new THREE.DataTexture(new Uint8Array([255, 240, 220, 255]), 1, 1);
+    const tex2 = new THREE.DataTexture(new Uint8Array([240, 245, 255, 255]), 1, 1);
+    const tex3 = new THREE.DataTexture(new Uint8Array([230, 250, 235, 255]), 1, 1);
+    rig.setPageTexture(0, tex0);
+    rig.setPageTexture(2, tex2);
+    rig.setPageTexture(3, tex3);
+
+    // Closed softcover must not activate hover peel
+    rig.setHoverPeel('forward', 'top-right');
+    expect(rig.isAnimating()).toBe(false);
+    rig.update(1 / 60);
+    const frontBoard = rig.group.getObjectByName('frontBoard') as THREE.Mesh;
+    expect(frontBoard.visible).toBe(true);
+    const pool = (rig as unknown as { sheetPool: TurningSheetPool }).sheetPool;
+    expect(pool.getVisibleHoverPeel()).toBeNull();
+
+    // Interior open spread activates subtle hover peel (<= 0.02) and settles so isAnimating becomes false
+    rig.jumpToSpread(1, false);
+    rig.setHoverPeel('forward', 'top-right');
+    expect(rig.isAnimating()).toBe(true);
+    for (let i = 0; i < 120; i++) {
+      rig.update(1 / 60);
+    }
+    expect(rig.isAnimating()).toBe(false);
+    expect(pool.getVisibleHoverPeel()).toEqual({ direction: 'forward', toSpread: 2 });
+    const hoverProgress =
+      (pool as unknown as { hoverState?: { progress: number } | null }).hoverState?.progress ?? 0;
+    expect(hoverProgress).toBeGreaterThan(0.005);
+    expect(hoverProgress).toBeLessThanOrEqual(0.02);
+
+    // updateMaterials clears active hover peel immediately
+    rig.updateMaterials({ binding: 'hardcover' });
+    expect(pool.getVisibleHoverPeel()).toBeNull();
+    expect(rig.isAnimating()).toBe(false);
+
+    // Easing out after setHoverPeel(null) settles cleanly back to idle
+    rig.setHoverPeel('forward', 'bottom-right');
+    for (let i = 0; i < 30; i++) rig.update(1 / 60);
+    expect(pool.getVisibleHoverPeel()).not.toBeNull();
+    rig.setHoverPeel(null);
+    for (let i = 0; i < 120; i++) rig.update(1 / 60);
+    expect(pool.getVisibleHoverPeel()).toBeNull();
+    expect(rig.isAnimating()).toBe(false);
+
+    tex0.dispose();
+    tex2.dispose();
+    tex3.dispose();
+    rig.dispose();
   });
 });

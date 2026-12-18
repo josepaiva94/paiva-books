@@ -12,20 +12,25 @@ export class RibbonMesh {
 
   private pageWidth = 1;
   private pageHeight = 1.4;
+  private configuredEnabled = false;
+  private bookmarkOverrideVisible = false;
   private enabled = false;
   private ribbonWidth = 0.034;
   private ribbonLength = 1.08;
 
   private swayAngle = 0;
   private swayVelocity = 0;
+  private readonly onTextureLoaded?: () => void;
 
   constructor(
     pageWidth: number,
     pageHeight: number,
     options?: RibbonBookmarkOptions,
+    onTextureLoaded?: () => void,
   ) {
     this.pageWidth = pageWidth;
     this.pageHeight = pageHeight;
+    this.onTextureLoaded = onTextureLoaded;
     this.material = new THREE.MeshPhysicalMaterial({
       color: options?.color ?? '#b91c1c',
       roughness: 0.42,
@@ -55,12 +60,12 @@ export class RibbonMesh {
     geom.rotateX(-Math.PI / 2);
 
     const pos = geom.attributes.position as THREE.BufferAttribute;
-    // Shift so top anchor is at z = -pageHeight/2 and tail hangs down past +pageHeight/2
-    const zOffset = -this.pageHeight * 0.5 + len * 0.5;
+    // Shift so local z = 0 is the top headband anchor and tail hangs down to z = +len
+    const zOffset = len * 0.5;
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i);
       const vz = pos.getZ(i) + zOffset;
-      const t = Math.max(0, Math.min(1, (vz + this.pageHeight * 0.5) / len));
+      const t = Math.max(0, Math.min(1, vz / len));
       // Swallowtail notch at the bottom tip (t > 0.92)
       let adjustedZ = vz;
       if (t > 0.92) {
@@ -68,8 +73,8 @@ export class RibbonMesh {
         const notch = (1 - edgeRatio) * w * 0.55 * ((t - 0.92) / 0.08);
         adjustedZ -= notch;
       }
-      // Subtle drape down only past the bottom overhang past the book edge
-      const overhang = Math.max(0, vz - (this.pageHeight * 0.5 + 0.008));
+      // Subtle drape down past the bottom overhang of the book edge
+      const overhang = Math.max(0, vz - (this.pageHeight + 0.008));
       const drapeY = -overhang * 0.35;
       pos.setXYZ(i, vx, drapeY, adjustedZ);
     }
@@ -78,7 +83,8 @@ export class RibbonMesh {
   }
 
   applyOptions(options?: RibbonBookmarkOptions): void {
-    this.enabled = options?.enabled ?? false;
+    this.configuredEnabled = options?.enabled ?? false;
+    this.enabled = this.configuredEnabled || this.bookmarkOverrideVisible;
     this.ribbonWidth = options?.width ?? 0.034;
     this.ribbonLength = options?.length ?? 1.08;
 
@@ -86,7 +92,7 @@ export class RibbonMesh {
     this.customTexture = null;
 
     if (options?.texture) {
-      this.customTexture = loadTextureInput(options.texture, true);
+      this.customTexture = loadTextureInput(options.texture, true, () => this.onTextureLoaded?.());
       this.material.map = this.customTexture;
       this.material.color.set('#ffffff');
     } else {
@@ -97,6 +103,16 @@ export class RibbonMesh {
 
     this.rebuildGeometry();
     this.group.visible = this.enabled;
+  }
+
+  setBookmarkState(bookmarkedPage: number | null, visiblePages: readonly number[]): void {
+    const onSpread =
+      bookmarkedPage !== null && visiblePages.includes(bookmarkedPage);
+    this.bookmarkOverrideVisible = onSpread;
+    this.enabled = this.configuredEnabled || this.bookmarkOverrideVisible;
+    if (!this.enabled) {
+      this.group.visible = false;
+    }
   }
 
   setDimensions(pageWidth: number, pageHeight: number): void {
@@ -117,6 +133,11 @@ export class RibbonMesh {
     this.swayVelocity += directionSign * 0.9;
   }
 
+  isAnimating(): boolean {
+    if (!this.enabled || !this.group.visible) return false;
+    return Math.abs(this.swayAngle) > 1e-4 || Math.abs(this.swayVelocity) > 1e-3;
+  }
+
   update(dt: number, topY: number, openFactor: number): void {
     if (!this.enabled) {
       this.group.visible = false;
@@ -130,7 +151,12 @@ export class RibbonMesh {
     this.swayVelocity += accel * safeDt;
     this.swayAngle += this.swayVelocity * safeDt;
 
-    this.group.position.set(0, topY + 0.003, 0);
+    if (Math.abs(this.swayAngle) < 1e-4 && Math.abs(this.swayVelocity) < 1e-3) {
+      this.swayAngle = 0;
+      this.swayVelocity = 0;
+    }
+
+    this.group.position.set(0, topY + 0.003, -this.pageHeight * 0.5);
     this.group.rotation.set(0, this.swayAngle * 0.18, 0);
   }
 

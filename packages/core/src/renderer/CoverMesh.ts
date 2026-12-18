@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { BookplateOptions } from '../types/branding';
 import type { ReadingDirection } from '../types/events';
 import type {
   BookMaterialOptions,
@@ -8,10 +9,17 @@ import type {
 import {
   createCoverFinishTextures,
   createEndpaperTexture,
+  createFoilAlbedoTexture,
   loadTextureInput,
   type CoverFinishTextures,
 } from './ProceduralMaps';
-import { getFallbackPageTexture } from './shaders/pageCurl.glsl';
+import {
+  createPageCurlMaterial,
+  createPageCurlUniforms,
+  createSheetUnitGeometry,
+  getFallbackPageTexture,
+  type PageCurlUniforms,
+} from './shaders/pageCurl.glsl';
 
 const CLOSED_BOARD_CLEARANCE = 0.0015;
 
@@ -46,7 +54,8 @@ export class CoverMesh {
   private readonly backInnerPage: THREE.Mesh;
 
   private readonly boardGeometry = createCoverBoardGeometry();
-  private readonly innerPageGeometry: THREE.PlaneGeometry;
+  private readonly innerPageRightGeom: THREE.PlaneGeometry;
+  private readonly innerPageLeftGeom: THREE.PlaneGeometry;
   private readonly spineGeometry: THREE.CylinderGeometry;
   private readonly flatSpineGeometry = new THREE.BoxGeometry(1, 1, 1);
 
@@ -56,20 +65,33 @@ export class CoverMesh {
   private readonly spineMat: THREE.MeshPhysicalMaterial;
   private readonly frontEndpaperMat: THREE.MeshStandardMaterial;
   private readonly backEndpaperMat: THREE.MeshStandardMaterial;
+  private readonly frontInnerUniforms: PageCurlUniforms;
+  private readonly backInnerUniforms: PageCurlUniforms;
   private readonly frontInnerPageMat: THREE.MeshPhysicalMaterial;
   private readonly backInnerPageMat: THREE.MeshPhysicalMaterial;
 
   private finishTextures: CoverFinishTextures | null = null;
   private customTextures: THREE.Texture[] = [];
+  private endpaperTextures: THREE.Texture[] = [];
   private hasExplicitFrontTexture = false;
   private hasExplicitBackTexture = false;
   private hasExplicitNormalMap = false;
   private hasExplicitRoughnessMap = false;
+  private baseCoverColor = '#1e293b';
   private baseCoverRoughness = 0.78;
   private baseCoverMetalness = 0.04;
   private baseCoverClearcoat = 0;
   private baseCoverClearcoatRoughness = 0.5;
   private baseCoverSpecularIntensity = 0.35;
+  private baseNormalScale = 0.65;
+  private lastFrontMap: THREE.Texture | null = null;
+  private lastFrontMetalnessMap: THREE.Texture | null = null;
+  private lastFrontRoughnessMap: THREE.Texture | null = null;
+  private lastFrontMetalness = 0.04;
+  private lastBackMap: THREE.Texture | null = null;
+  private lastBackMetalnessMap: THREE.Texture | null = null;
+  private lastBackRoughnessMap: THREE.Texture | null = null;
+  private lastBackMetalness = 0.04;
 
   private pageWidth: number;
   private pageHeight: number;
@@ -78,13 +100,25 @@ export class CoverMesh {
   private spineWidthScale = 1.06;
   private spineRounded = true;
   private direction: ReadingDirection = 'ltr';
+  private singlePageMode = false;
+  private showFrontBoard = true;
+  private showBackBoard = true;
+  private lastMaterials: BookMaterialOptions | undefined;
+  private bookplate: BookplateOptions | undefined;
+  private readonly onTextureLoaded?: () => void;
 
-  constructor(pageWidth: number, pageHeight: number, materials?: BookMaterialOptions) {
+  constructor(
+    pageWidth: number,
+    pageHeight: number,
+    materials?: BookMaterialOptions,
+    onTextureLoaded?: () => void,
+  ) {
     this.pageWidth = pageWidth;
     this.pageHeight = pageHeight;
+    this.onTextureLoaded = onTextureLoaded;
 
-    this.innerPageGeometry = new THREE.PlaneGeometry(1, 1);
-    this.innerPageGeometry.rotateX(-Math.PI / 2);
+    this.innerPageRightGeom = createSheetUnitGeometry(48, 8, false);
+    this.innerPageLeftGeom = createSheetUnitGeometry(48, 8, true);
 
     this.spineGeometry = new THREE.CylinderGeometry(0.5, 0.5, 1, 20, 1, false, -Math.PI / 2, Math.PI);
     this.spineGeometry.rotateX(Math.PI / 2);
@@ -104,30 +138,22 @@ export class CoverMesh {
       roughness: 0.88,
       metalness: 0.02,
     });
-    this.frontInnerPageMat = new THREE.MeshPhysicalMaterial({
-      color: '#fcfaf5',
-      map: getFallbackPageTexture(),
-      roughness: 0.82,
-      metalness: 0.02,
-      clearcoat: 0,
-      clearcoatRoughness: 0.5,
-      specularIntensity: 0.25,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-    this.backInnerPageMat = new THREE.MeshPhysicalMaterial({
-      color: '#fcfaf5',
-      map: getFallbackPageTexture(),
-      roughness: 0.82,
-      metalness: 0.02,
-      clearcoat: 0,
-      clearcoatRoughness: 0.5,
-      specularIntensity: 0.25,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
+
+    this.frontInnerUniforms = createPageCurlUniforms(pageWidth, pageHeight);
+    this.frontInnerUniforms.uSideSign.value = -1;
+    this.frontInnerUniforms.uGutterHeight.value = 0.015;
+    this.frontInnerPageMat = createPageCurlMaterial(this.frontInnerUniforms, { roughness: 0.82 });
+    this.frontInnerPageMat.polygonOffset = true;
+    this.frontInnerPageMat.polygonOffsetFactor = -1;
+    this.frontInnerPageMat.polygonOffsetUnits = -1;
+
+    this.backInnerUniforms = createPageCurlUniforms(pageWidth, pageHeight);
+    this.backInnerUniforms.uSideSign.value = 1;
+    this.backInnerUniforms.uGutterHeight.value = 0.015;
+    this.backInnerPageMat = createPageCurlMaterial(this.backInnerUniforms, { roughness: 0.82 });
+    this.backInnerPageMat.polygonOffset = true;
+    this.backInnerPageMat.polygonOffsetFactor = -1;
+    this.backInnerPageMat.polygonOffsetUnits = -1;
 
     // BoxGeometry faces: +X, -X, +Y (inner endpaper when open), -Y (outer cover when open), +Z, -Z
     this.frontBoard = new THREE.Mesh(this.boardGeometry, [
@@ -140,7 +166,7 @@ export class CoverMesh {
     ]);
     this.frontBoard.name = 'frontBoard';
     this.frontBoard.castShadow = true;
-    this.frontBoard.receiveShadow = false;
+    this.frontBoard.receiveShadow = true;
 
     this.backBoard = new THREE.Mesh(this.boardGeometry, [
       this.outerCoverMat,
@@ -152,18 +178,18 @@ export class CoverMesh {
     ]);
     this.backBoard.name = 'backBoard';
     this.backBoard.castShadow = true;
-    this.backBoard.receiveShadow = false;
+    this.backBoard.receiveShadow = true;
 
-    this.frontInnerPage = new THREE.Mesh(this.innerPageGeometry, this.frontInnerPageMat);
+    this.frontInnerPage = new THREE.Mesh(this.innerPageLeftGeom, this.frontInnerPageMat);
     this.frontInnerPage.name = 'frontInnerPage';
     this.frontInnerPage.castShadow = false;
-    this.frontInnerPage.receiveShadow = false;
+    this.frontInnerPage.receiveShadow = true;
     this.frontInnerPage.visible = false;
 
-    this.backInnerPage = new THREE.Mesh(this.innerPageGeometry, this.backInnerPageMat);
+    this.backInnerPage = new THREE.Mesh(this.innerPageRightGeom, this.backInnerPageMat);
     this.backInnerPage.name = 'backInnerPage';
     this.backInnerPage.castShadow = false;
-    this.backInnerPage.receiveShadow = false;
+    this.backInnerPage.receiveShadow = true;
     this.backInnerPage.visible = false;
 
     this.spineMesh = new THREE.Mesh(this.spineGeometry, this.spineMat);
@@ -181,6 +207,10 @@ export class CoverMesh {
   setDimensions(pageWidth: number, pageHeight: number): void {
     this.pageWidth = pageWidth;
     this.pageHeight = pageHeight;
+    this.frontInnerUniforms.uPageWidth.value = pageWidth;
+    this.frontInnerUniforms.uPageHeight.value = pageHeight;
+    this.backInnerUniforms.uPageWidth.value = pageWidth;
+    this.backInnerUniforms.uPageHeight.value = pageHeight;
     this.syncGeometrySizing();
   }
 
@@ -189,8 +219,35 @@ export class CoverMesh {
     this.syncGeometrySizing();
   }
 
+  setSinglePageMode(single: boolean): void {
+    if (this.singlePageMode === single) return;
+    this.singlePageMode = single;
+    this.applyBoardVisibility();
+  }
+
+  setBookplate(bookplate?: BookplateOptions): void {
+    this.bookplate = bookplate;
+    this.disposeEndpaperTextures();
+    this.applyEndpaper(
+      this.frontEndpaperMat,
+      this.lastMaterials?.endpapers?.front,
+      this.bookplate?.enabled && this.bookplate.placement === 'inside-front'
+        ? this.bookplate
+        : undefined,
+    );
+    this.applyEndpaper(
+      this.backEndpaperMat,
+      this.lastMaterials?.endpapers?.back,
+      this.bookplate?.enabled && this.bookplate.placement === 'inside-back'
+        ? this.bookplate
+        : undefined,
+    );
+  }
+
   applyMaterials(materials?: BookMaterialOptions): void {
+    this.lastMaterials = materials;
     this.disposeCustomTextures();
+    this.disposeEndpaperTextures();
     this.finishTextures?.dispose();
 
     const binding = materials?.binding ?? 'hardcover';
@@ -210,91 +267,168 @@ export class CoverMesh {
     const clearcoatRoughness = this.finishTextures.clearcoatRoughness;
     const specularIntensity = this.finishTextures.specularIntensity;
 
+    this.baseCoverColor = baseColor;
     this.baseCoverRoughness = roughness;
     this.baseCoverMetalness = metalness;
     this.baseCoverClearcoat = clearcoat;
     this.baseCoverClearcoatRoughness = clearcoatRoughness;
     this.baseCoverSpecularIntensity = specularIntensity;
+    this.baseNormalScale = coverOpts?.normalScale ?? 0.65;
     this.hasExplicitNormalMap = Boolean(coverOpts?.normalMap);
     this.hasExplicitRoughnessMap = Boolean(coverOpts?.roughnessMap);
 
     const customNormal = coverOpts?.normalMap
-      ? loadTextureInput(coverOpts.normalMap, false)
+      ? loadTextureInput(coverOpts.normalMap, false, () => this.onTextureLoaded?.())
       : this.finishTextures.normalMap;
     const customRough = coverOpts?.roughnessMap
-      ? loadTextureInput(coverOpts.roughnessMap, false)
+      ? loadTextureInput(coverOpts.roughnessMap, false, () => this.onTextureLoaded?.())
       : this.finishTextures.roughnessMap;
+    const foilMaskInput = coverOpts?.foilMaskMap;
     const customMetal = coverOpts?.metalnessMap
-      ? loadTextureInput(coverOpts.metalnessMap, false)
-      : coverOpts?.foilMaskMap
-        ? loadTextureInput(coverOpts.foilMaskMap, false)
+      ? loadTextureInput(coverOpts.metalnessMap, false, () => this.onTextureLoaded?.())
+      : foilMaskInput
+        ? loadTextureInput(foilMaskInput, false, () => this.onTextureLoaded?.())
         : null;
 
     if (coverOpts?.normalMap && customNormal) this.customTextures.push(customNormal);
     if (coverOpts?.roughnessMap && customRough) this.customTextures.push(customRough);
     if (customMetal) this.customTextures.push(customMetal);
 
-    const configureCoverMat = (mat: THREE.MeshPhysicalMaterial, texInput?: typeof coverOpts extends undefined ? never : NonNullable<typeof coverOpts>['frontTexture'], colorOverride?: string) => {
-      mat.color.set(texInput ? '#ffffff' : (colorOverride ?? baseColor));
+    const configureCoverMat = (
+      mat: THREE.MeshPhysicalMaterial,
+      texInput?: NonNullable<typeof coverOpts>['frontTexture'],
+      colorOverride?: string,
+      foilMask?: NonNullable<typeof coverOpts>['foilMaskMap'],
+      foilColor?: string,
+      metalMapOverride?: THREE.Texture | null,
+    ) => {
+      const targetColor = colorOverride ?? baseColor;
+      const effectiveMetalMap = metalMapOverride !== undefined ? metalMapOverride : customMetal;
       mat.roughness = roughness;
-      mat.metalness = customMetal ? Math.max(metalness, 0.82) : metalness;
+      mat.metalness = effectiveMetalMap ? Math.max(metalness, 0.82) : metalness;
       mat.clearcoat = clearcoat;
       mat.clearcoatRoughness = clearcoatRoughness;
       mat.specularIntensity = specularIntensity;
       mat.normalMap = customNormal;
-      mat.normalScale.setScalar(coverOpts?.normalScale ?? 0.65);
+      mat.normalScale.setScalar(this.baseNormalScale);
       mat.roughnessMap = customRough;
-      mat.metalnessMap = customMetal;
+      mat.metalnessMap = effectiveMetalMap;
+
       if (texInput) {
-        const tex = loadTextureInput(texInput, true);
+        const tex = loadTextureInput(texInput, true, () => this.onTextureLoaded?.());
         this.customTextures.push(tex);
         mat.map = tex;
+        mat.color.set('#ffffff');
+      } else if (foilColor && foilMask) {
+        const foilTex = createFoilAlbedoTexture(targetColor, foilColor, foilMask, () =>
+          this.onTextureLoaded?.(),
+        );
+        if (foilTex) {
+          this.customTextures.push(foilTex);
+          mat.map = foilTex;
+          mat.color.set('#ffffff');
+        } else {
+          mat.map = null;
+          mat.color.set(targetColor);
+        }
       } else {
         mat.map = null;
+        mat.color.set(targetColor);
       }
       mat.needsUpdate = true;
     };
 
     this.hasExplicitFrontTexture = Boolean(coverOpts?.frontTexture);
     this.hasExplicitBackTexture = Boolean(coverOpts?.backTexture);
-    configureCoverMat(this.outerCoverMat);
-    configureCoverMat(this.frontOuterMat, coverOpts?.frontTexture);
-    configureCoverMat(this.backOuterMat, coverOpts?.backTexture);
+
+    configureCoverMat(this.outerCoverMat, undefined, baseColor, undefined, undefined, null);
+    configureCoverMat(
+      this.frontOuterMat,
+      coverOpts?.frontTexture,
+      baseColor,
+      foilMaskInput,
+      coverOpts?.foilColor,
+    );
+    configureCoverMat(
+      this.backOuterMat,
+      coverOpts?.backTexture,
+      baseColor,
+      foilMaskInput,
+      coverOpts?.foilColor,
+    );
+
+    this.lastFrontMap = this.frontOuterMat.map;
+    this.lastFrontMetalnessMap = this.frontOuterMat.metalnessMap;
+    this.lastFrontRoughnessMap = this.frontOuterMat.roughnessMap;
+    this.lastFrontMetalness = this.frontOuterMat.metalness;
+
+    this.lastBackMap = this.backOuterMat.map;
+    this.lastBackMetalnessMap = this.backOuterMat.metalnessMap;
+    this.lastBackRoughnessMap = this.backOuterMat.roughnessMap;
+    this.lastBackMetalness = this.backOuterMat.metalness;
 
     const spineColor = materials?.spine?.color ?? baseColor;
-    configureCoverMat(this.spineMat, materials?.spine?.texture, spineColor);
+    let spineMetalMap = customMetal;
     if (materials?.spine?.foilMaskMap) {
-      const spineFoil = loadTextureInput(materials.spine.foilMaskMap, false);
+      const spineFoil = loadTextureInput(materials.spine.foilMaskMap, false, () =>
+        this.onTextureLoaded?.(),
+      );
       this.customTextures.push(spineFoil);
-      this.spineMat.metalnessMap = spineFoil;
+      spineMetalMap = spineFoil;
+    }
+    configureCoverMat(
+      this.spineMat,
+      materials?.spine?.texture,
+      spineColor,
+      materials?.spine?.foilMaskMap ?? foilMaskInput,
+      materials?.spine?.foilColor ?? coverOpts?.foilColor,
+      spineMetalMap,
+    );
+    if (materials?.spine?.foilMaskMap) {
       this.spineMat.metalness = 0.88;
       this.spineMat.needsUpdate = true;
     }
 
     this.spineMesh.geometry = this.spineRounded ? this.spineGeometry : this.flatSpineGeometry;
 
-    this.applyEndpaper(this.frontEndpaperMat, materials?.endpapers?.front);
-    this.applyEndpaper(this.backEndpaperMat, materials?.endpapers?.back);
+    this.applyEndpaper(
+      this.frontEndpaperMat,
+      materials?.endpapers?.front,
+      this.bookplate?.enabled && this.bookplate.placement === 'inside-front'
+        ? this.bookplate
+        : undefined,
+    );
+    this.applyEndpaper(
+      this.backEndpaperMat,
+      materials?.endpapers?.back,
+      this.bookplate?.enabled && this.bookplate.placement === 'inside-back'
+        ? this.bookplate
+        : undefined,
+    );
     this.applyPaperOptions(materials?.paper);
 
     this.syncGeometrySizing();
   }
 
-  private applyEndpaper(mat: THREE.MeshStandardMaterial, config?: EndpaperConfig): void {
-    if (config?.image) {
-      const tex = loadTextureInput(config.image, true);
+  private applyEndpaper(
+    mat: THREE.MeshStandardMaterial,
+    config?: EndpaperConfig,
+    bookplate?: BookplateOptions,
+  ): void {
+    if (config?.image && !bookplate) {
+      const tex = loadTextureInput(config.image, true, () => this.onTextureLoaded?.());
       if (config.repeat) {
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
         tex.repeat.set(config.repeat[0], config.repeat[1]);
       }
-      this.customTextures.push(tex);
+      this.endpaperTextures.push(tex);
       mat.map = tex;
       mat.color.set('#ffffff');
     } else {
-      const tex = createEndpaperTexture(config);
+      const tex = createEndpaperTexture(config, bookplate);
       if (tex) {
-        this.customTextures.push(tex);
+        this.endpaperTextures.push(tex);
         mat.map = tex;
         mat.color.set('#ffffff');
       } else {
@@ -314,8 +448,14 @@ export class CoverMesh {
   }
 
   setBoardVisibility(showFront: boolean, showBack: boolean): void {
-    this.frontBoard.visible = showFront;
-    this.backBoard.visible = showBack;
+    this.showFrontBoard = showFront;
+    this.showBackBoard = showBack;
+    this.applyBoardVisibility();
+  }
+
+  private applyBoardVisibility(): void {
+    this.frontBoard.visible = this.showFrontBoard && !this.singlePageMode;
+    this.backBoard.visible = this.showBackBoard;
   }
 
   getOuterCoverSurface(): {
@@ -340,6 +480,8 @@ export class CoverMesh {
 
   applyPaperOptions(paper?: PaperMaterialOptions): void {
     const tint = paper?.tint ?? '#fcfaf5';
+    const grain = paper?.grainIntensity ?? 0.15;
+    const gutterAO = paper?.gutterAOIntensity ?? 0.35;
     const roughness =
       paper?.roughness !== undefined
         ? paper.roughness
@@ -350,17 +492,23 @@ export class CoverMesh {
             : paper?.finish === 'uncoated'
               ? 0.92
               : 0.82;
-    for (const mat of [this.frontInnerPageMat, this.backInnerPageMat]) {
-      mat.color.set(tint);
+
+    for (const [uniforms, mat] of [
+      [this.frontInnerUniforms, this.frontInnerPageMat],
+      [this.backInnerUniforms, this.backInnerPageMat],
+    ] as const) {
+      uniforms.uPaperTint.value.set(tint);
+      uniforms.uGrainIntensity.value = grain;
+      uniforms.uGutterAO.value = gutterAO;
+      uniforms.uPaperRoughness.value = roughness;
       mat.roughness = roughness;
       mat.needsUpdate = true;
     }
   }
 
   setInnerPageTexture(side: 'front' | 'back', texture: THREE.Texture | null): void {
-    const mat = side === 'front' ? this.frontInnerPageMat : this.backInnerPageMat;
-    mat.map = texture ?? getFallbackPageTexture();
-    mat.needsUpdate = true;
+    const uniforms = side === 'front' ? this.frontInnerUniforms : this.backInnerUniforms;
+    uniforms.uMapFront.value = texture ?? getFallbackPageTexture();
   }
 
   setInnerPageVisibility(showFront: boolean, showBack: boolean): void {
@@ -378,24 +526,21 @@ export class CoverMesh {
 
     // When open (pivot angle = 0), LTR front is on -X and back is on +X.
     // RTL mirrors front to +X and back to -X.
-    const frontSign = isRtl ? 1 : -1;
-    const backSign = isRtl ? -1 : 1;
+    const frontSign: 1 | -1 = isRtl ? 1 : -1;
+    const backSign: 1 | -1 = isRtl ? -1 : 1;
 
     this.frontBoard.position.set(frontSign * (boardW / 2 + 0.001), this.boardThickness / 2, 0);
     this.backBoard.position.set(backSign * (boardW / 2 + 0.001), this.boardThickness / 2, 0);
 
-    this.frontInnerPage.scale.set(this.pageWidth, 1, this.pageHeight);
-    this.frontInnerPage.position.set(
-      frontSign * (this.pageWidth / 2),
-      this.boardThickness + 0.0012,
-      0,
-    );
-    this.backInnerPage.scale.set(this.pageWidth, 1, this.pageHeight);
-    this.backInnerPage.position.set(
-      backSign * (this.pageWidth / 2),
-      this.boardThickness + 0.0012,
-      0,
-    );
+    this.frontInnerUniforms.uSideSign.value = frontSign;
+    this.backInnerUniforms.uSideSign.value = backSign;
+    this.frontInnerPage.geometry = frontSign < 0 ? this.innerPageLeftGeom : this.innerPageRightGeom;
+    this.backInnerPage.geometry = backSign < 0 ? this.innerPageLeftGeom : this.innerPageRightGeom;
+
+    this.frontInnerPage.scale.set(1, 1, 1);
+    this.frontInnerPage.position.set(0, this.boardThickness + 0.0012, 0);
+    this.backInnerPage.scale.set(1, 1, 1);
+    this.backInnerPage.position.set(0, this.boardThickness + 0.0012, 0);
   }
 
   /**
@@ -416,8 +561,6 @@ export class CoverMesh {
       this.boardThickness * 1.4,
       (totalBlockThickness + this.boardThickness * 0.4) * this.spineWidthScale,
     );
-    // Rotating local y in [0, boardThickness] by +/-PI flips it to [-boardThickness, 0],
-    // so hingeY needs 2 * boardThickness + totalBlockThickness + clearance to clear the paper stack.
     const closedTotalHeight =
       this.boardThickness * 2 + totalBlockThickness + CLOSED_BOARD_CLEARANCE;
     const closedSign =
@@ -433,6 +576,10 @@ export class CoverMesh {
     const dropT = smoothstep(0.35, 1.0, f);
     const hingeY = (1 - dropT) * closedTotalHeight;
     const hingeX = closedSign * this.boardThickness * Math.sin(f * Math.PI);
+
+    const gutterH = 0.015 * Math.min(1, Math.max(0, f * 1.4));
+    this.frontInnerUniforms.uGutterHeight.value = gutterH;
+    this.backInnerUniforms.uGutterHeight.value = gutterH;
 
     if (closedSide === 'front') {
       // Front board closes over stack onto the back board's side
@@ -497,6 +644,13 @@ export class CoverMesh {
       if (!this.hasExplicitNormalMap) {
         mat.normalScale.setScalar(0.16);
       }
+    } else {
+      mat.map = side === 'front' ? this.lastFrontMap : this.lastBackMap;
+      mat.color.set(mat.map ? '#ffffff' : this.baseCoverColor);
+      mat.metalnessMap = side === 'front' ? this.lastFrontMetalnessMap : this.lastBackMetalnessMap;
+      mat.metalness = side === 'front' ? this.lastFrontMetalness : this.lastBackMetalness;
+      mat.roughnessMap = side === 'front' ? this.lastFrontRoughnessMap : this.lastBackRoughnessMap;
+      mat.normalScale.setScalar(this.baseNormalScale);
     }
     mat.needsUpdate = true;
   }
@@ -508,11 +662,20 @@ export class CoverMesh {
     this.customTextures = [];
   }
 
+  private disposeEndpaperTextures(): void {
+    for (const tex of this.endpaperTextures) {
+      tex.dispose();
+    }
+    this.endpaperTextures = [];
+  }
+
   dispose(): void {
     this.disposeCustomTextures();
+    this.disposeEndpaperTextures();
     this.finishTextures?.dispose();
     this.boardGeometry.dispose();
-    this.innerPageGeometry.dispose();
+    this.innerPageRightGeom.dispose();
+    this.innerPageLeftGeom.dispose();
     this.spineGeometry.dispose();
     this.flatSpineGeometry.dispose();
     this.outerCoverMat.dispose();

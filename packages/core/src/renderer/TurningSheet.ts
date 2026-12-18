@@ -39,6 +39,8 @@ export interface ActiveTurnPayload {
   spring: SpringState;
   settlePulse: number;
   settleVelocity: number;
+  settleTriggered?: boolean;
+  stiffnessOverride?: number;
   delayRemaining: number;
   renderMesh: boolean;
   coverSurface?: CoverTurnSurface;
@@ -189,6 +191,17 @@ export class TurningSheetPool {
   private readonly leftGeometry: THREE.PlaneGeometry;
   private readonly sheets: TurningSheet[] = [];
   private readonly activeTurns: ActiveTurnPayload[] = [];
+  private hoverState: {
+    sheet: TurningSheet;
+    direction: 'forward' | 'backward';
+    toSpread: number;
+    sideSign: 1 | -1;
+    verticalBias: number;
+    progress: number;
+    target: number;
+    frontPage: number | null;
+    backPage: number | null;
+  } | null = null;
   private nextTurnId = 1;
 
   private pageWidth: number;
@@ -222,14 +235,20 @@ export class TurningSheetPool {
   }
 
   private resolvePhysics(physics?: PhysicsOptions): Required<PhysicsOptions> {
+    const flipDurationMs = physics?.flipDurationMs ?? 650;
+    const derivedFrequency =
+      physics?.springFrequency ??
+      (physics?.flipDurationMs !== undefined
+        ? Math.min(24, Math.max(5, 7500 / Math.max(150, flipDurationMs)))
+        : 11.5);
     return {
       paperStiffness: physics?.paperStiffness ?? 0.45,
       damping: physics?.damping ?? 0.84,
-      springFrequency: physics?.springFrequency ?? 11.5,
+      springFrequency: derivedFrequency,
       gravitySag: physics?.gravitySag ?? 0.2,
       flickVelocityThreshold: physics?.flickVelocityThreshold ?? 1.4,
       maxConcurrentFlips: physics?.maxConcurrentFlips ?? 5,
-      flipDurationMs: physics?.flipDurationMs ?? 650,
+      flipDurationMs,
     };
   }
 
@@ -259,6 +278,79 @@ export class TurningSheetPool {
     return this.activeTurns.length > 0;
   }
 
+  isAnimating(): boolean {
+    if (this.activeTurns.length > 0) return true;
+    if (this.hoverState) {
+      return Math.abs(this.hoverState.target - this.hoverState.progress) > 1e-4;
+    }
+    return false;
+  }
+
+  getVisibleHoverPeel(): { direction: 'forward' | 'backward'; toSpread: number } | null {
+    if (this.activeTurns.length === 0 && this.hoverState && this.hoverState.progress > 0.0015) {
+      return {
+        direction: this.hoverState.direction,
+        toSpread: this.hoverState.toSpread,
+      };
+    }
+    return null;
+  }
+
+  setHoverPeel(
+    params: {
+      direction: 'forward' | 'backward';
+      toSpread: number;
+      sideSign: 1 | -1;
+      verticalBias: number;
+      frontPage: number | null;
+      backPage: number | null;
+      frontTex: THREE.Texture | null;
+      backTex: THREE.Texture | null;
+    } | null,
+  ): void {
+    if (this.activeTurns.length > 0) {
+      this.clearHoverPeel();
+      return;
+    }
+    if (!params) {
+      if (this.hoverState) {
+        this.hoverState.target = 0;
+      }
+      return;
+    }
+    if (!this.hoverState) {
+      const sheet = this.acquireSheet();
+      if (!sheet) return;
+      sheet.setTextures(params.frontTex, params.backTex);
+      this.hoverState = {
+        sheet,
+        direction: params.direction,
+        toSpread: params.toSpread,
+        sideSign: params.sideSign,
+        verticalBias: params.verticalBias,
+        progress: 0,
+        target: 0.015,
+        frontPage: params.frontPage,
+        backPage: params.backPage,
+      };
+    } else {
+      this.hoverState.direction = params.direction;
+      this.hoverState.toSpread = params.toSpread;
+      this.hoverState.sideSign = params.sideSign;
+      this.hoverState.verticalBias = params.verticalBias;
+      this.hoverState.frontPage = params.frontPage;
+      this.hoverState.backPage = params.backPage;
+      this.hoverState.target = 0.015;
+      this.hoverState.sheet.setTextures(params.frontTex, params.backTex);
+    }
+  }
+
+  clearHoverPeel(): void {
+    if (!this.hoverState) return;
+    this.hoverState.sheet.mesh.visible = false;
+    this.hoverState = null;
+  }
+
   private acquireSheet(): TurningSheet | null {
     const used = new Set(this.activeTurns.map((t) => t.sheet));
     for (const sheet of this.sheets) {
@@ -280,6 +372,7 @@ export class TurningSheetPool {
     delaySeconds?: number;
     renderMesh?: boolean;
     coverSurface?: CoverTurnSurface;
+    stiffnessOverride?: number;
     frontPage: number | null;
     backPage: number | null;
     frontTex: THREE.Texture | null;
@@ -287,6 +380,7 @@ export class TurningSheetPool {
     onProgress?: (progress: number, curlAngle: number, velocity: number) => void;
     onComplete?: (completed: boolean) => void;
   }): ActiveTurnPayload | null {
+    this.clearHoverPeel();
     let sheet = this.acquireSheet();
     if (!sheet && this.activeTurns.length > 0) {
       // Recycle the oldest completed-near or earliest turn when queue overflows
@@ -319,6 +413,8 @@ export class TurningSheetPool {
       spring: { position: progress, velocity: 0 },
       settlePulse: 0,
       settleVelocity: 0,
+      settleTriggered: false,
+      stiffnessOverride: params.stiffnessOverride,
       delayRemaining: params.delaySeconds ?? 0,
       renderMesh,
       coverSurface: params.coverSurface,
@@ -391,10 +487,36 @@ export class TurningSheetPool {
     for (const turn of this.activeTurns) {
       turn.sheet.setTextures(lookup(turn.frontPage), lookup(turn.backPage));
     }
+    if (this.hoverState) {
+      this.hoverState.sheet.setTextures(
+        lookup(this.hoverState.frontPage),
+        lookup(this.hoverState.backPage),
+      );
+    }
   }
 
   stepPhysics(dt: number): void {
     const safeDt = Math.min(Math.max(dt, 0), 1 / 30);
+
+    if (this.activeTurns.length === 0 && this.hoverState) {
+      const diff = this.hoverState.target - this.hoverState.progress;
+      if (Math.abs(diff) <= 1e-4) {
+        this.hoverState.progress = this.hoverState.target;
+        if (this.hoverState.target === 0) {
+          this.clearHoverPeel();
+        }
+      } else {
+        const factor = 1 - Math.exp(-14 * safeDt);
+        this.hoverState.progress += diff * factor;
+        if (this.hoverState.target === 0 && this.hoverState.progress < 0.0015) {
+          this.clearHoverPeel();
+        } else if (Math.abs(this.hoverState.target - this.hoverState.progress) <= 1e-4) {
+          this.hoverState.progress = this.hoverState.target;
+        }
+      }
+    } else if (this.activeTurns.length > 0 && this.hoverState) {
+      this.clearHoverPeel();
+    }
 
     for (let i = 0; i < this.activeTurns.length; ) {
       const turn = this.activeTurns[i];
@@ -422,6 +544,10 @@ export class TurningSheetPool {
         );
         turn.spring = res.state;
         finished = res.settled;
+        if (!turn.settleTriggered && turn.targetProgress === 1 && turn.spring.position >= 0.9) {
+          turn.settleTriggered = true;
+          turn.settleVelocity = Math.min(0.42, Math.abs(turn.spring.velocity) * 0.08);
+        }
       }
 
       // Micro-settle pulse decays naturally when approaching target
@@ -438,10 +564,11 @@ export class TurningSheetPool {
       }
 
       const clampedProgress = Math.min(1, Math.max(0, turn.spring.position));
+      const stiffness = turn.stiffnessOverride ?? this.physics.paperStiffness;
       const curlAngle = computeCurlFromDrag(
         clampedProgress,
         turn.verticalBias,
-        this.physics.paperStiffness,
+        stiffness,
         this.pageHeight,
         turn.settlePulse,
         this.pageWidth,
@@ -470,6 +597,22 @@ export class TurningSheetPool {
     }
 
     const visCount = visibleTurns.length;
+    if (visCount === 0 && this.hoverState && this.hoverState.progress > 0.0015) {
+      this.hoverState.sheet.mesh.visible = true;
+      this.hoverState.sheet.applyCurl(
+        this.hoverState.progress,
+        this.hoverState.verticalBias,
+        this.physics.paperStiffness,
+        0,
+        this.hoverState.sideSign,
+        stackLeftY,
+        stackRightY,
+        0.0028,
+        0,
+      );
+      return;
+    }
+
     for (let visIdx = 0; visIdx < visCount; visIdx++) {
       const turn = visibleTurns[visIdx]!;
       turn.sheet.mesh.visible = true;
@@ -480,7 +623,7 @@ export class TurningSheetPool {
       turn.sheet.applyCurl(
         clampedProgress,
         turn.verticalBias,
-        this.physics.paperStiffness,
+        turn.stiffnessOverride ?? this.physics.paperStiffness,
         this.physics.gravitySag,
         turn.sideSign,
         stackLeftY,

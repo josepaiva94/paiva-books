@@ -158,7 +158,7 @@ export function createPageCurlMaterial(
     side: THREE.DoubleSide,
   });
 
-  material.customProgramCacheKey = () => 'paiva-page-curl-physical-v4';
+  material.customProgramCacheKey = () => 'paiva-page-curl-physical-v5';
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -209,6 +209,17 @@ export function createPageCurlMaterial(
         float paivaPaperNoise(vec2 p) {
           return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
         }
+
+        float paivaSmoothNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          float a = paivaPaperNoise(i);
+          float b = paivaPaperNoise(i + vec2(1.0, 0.0));
+          float c = paivaPaperNoise(i + vec2(0.0, 1.0));
+          float d = paivaPaperNoise(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+        }
         `,
       )
       .replace(
@@ -231,7 +242,9 @@ export function createPageCurlMaterial(
         if (isCoverSide) {
           diffuseColor.rgb *= pageTexel.rgb;
         } else {
-          float grain = (paivaPaperNoise(sampleUv * 420.0) - 0.5) * 0.055 * uGrainIntensity;
+          float n1 = paivaSmoothNoise(sampleUv * vec2(150.0, 210.0));
+          float n2 = paivaSmoothNoise(sampleUv * vec2(320.0, 440.0));
+          float grain = ((n1 * 0.65 + n2 * 0.35) - 0.5) * 0.055 * uGrainIntensity;
           float aoFactor = 1.0 - uGutterAO * exp(-sampleUv.x / 0.14) * (1.0 - 0.85 * sin(clamp(uSpineRotation, 0.0, 3.14159265)));
           diffuseColor.rgb *= pageTexel.rgb * uPaperTint * aoFactor * (1.0 + grain);
         }
