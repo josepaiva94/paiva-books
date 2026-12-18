@@ -55,10 +55,12 @@ Import `@paiva-books/core/theme.css` once in your app. All styles live inside `@
 
 ### CSS Custom Properties
 - `--pb-brand-primary`
+- `--pb-brand-on-primary`
 - `--pb-brand-secondary`
 - `--pb-bg-stage`
 - `--pb-surface`
 - `--pb-surface-glass`
+- `--pb-hover-bg`
 - `--pb-text`
 - `--pb-text-muted`
 - `--pb-border`
@@ -69,6 +71,7 @@ Import `@paiva-books/core/theme.css` once in your app. All styles live inside `@
 
 ### Built-In Presets & Lighting
 - **Presets (`theme.preset`):** `'light' | 'dark' | 'sepia' | 'high-contrast' | 'system'`
+- **Built-in toolbar items:** `'brand'`, `'toc'`, `'thumbnails'`, `'search'` (auto-shown when `source.searchText` exists), `'prev'`, `'page-counter'`, `'next'`, `'progress'`, `'zoom-out'`, `'zoom-reset'`, `'zoom-in'`, `'spread-mode'`, `'bookmark'`, `'sound'`, `'fullscreen'`, `'download'`, `'share'`, `'print'`, `'spacer'`, `'divider'`.
 - **Lighting (`theme.lighting`):** `'studio' | 'warm' | 'dramatic' | 'flat'` or a `CustomLightingRig` object
 - **Stage Backdrops (`theme.backdrop`):**
   - `{ type: 'transparent' }`
@@ -212,13 +215,13 @@ All UI sections expose CSS Shadow DOM parts (`part="ui"`, `part="toolbar"`, `par
 ## 6. `<paiva-book>` Web Component, React & Vue Slots
 
 ### `<paiva-book>` Custom Element (`@paiva-books/core/element`)
-- **Attributes:** `theme`, `mode`, `direction`, `page`, `show-cover`, `sound-enabled`, `volume`, `headless`, `binding`, `lighting`, `title`
+- **Attributes:** `theme`, `mode`, `direction`, `page`, `show-cover`, `sound-enabled`, `volume`, `headless`, `binding`, `lighting`, `book-title` (legacy `title` attribute supported)
 - **Properties:** `.source`, `.options`, `.theme`, `.branding`, `.materials`, `.ui`, `.instance`
 - **Named Slots:** `toolbar`, `loading`, `toc`, `thumbnails`, `empty-state`, `error-state`, `bookplate`
-- **DOM Events (`CustomEvent`):** `pb-ready`, `pb-page-change`, `pb-flip-start`, `pb-flip-progress`, `pb-flip-end`, `pb-zoom-change`, `pb-theme-change`, `pb-mode-change`, `pb-source-error`
+- **DOM Events (`CustomEvent`):** `pb-ready`, `pb-page-change`, `pb-flip-start`, `pb-flip-progress`, `pb-flip-end`, `pb-zoom-change`, `pb-theme-change`, `pb-mode-change`, `pb-bookmark-change`, `pb-source-error`
 - **Shadow Parts:** `::part(stage)`, `::part(ui)`, `::part(toolbar)`, `::part(progress)`, `::part(toc)`, `::part(thumbnails)`, `::part(splash)`, `::part(bookplate)`, `::part(brand)`, `::part(error)`, `::part(empty)`
 
 ### React (`@paiva-books/react`) & Vue (`@paiva-books/vue`)
-- **React:** Pass `renderToolbar`, `renderLoading`, `renderToc`, `renderThumbnails`, `renderEmptyState`, `renderErrorState`, or `renderBookplate`; each renders inside its matching UI container via `createPortal`.
-- **Vue:** Use named scoped slots (`#toolbar`, `#loading`, `#toc`, `#thumbnails`, `#emptyState`, `#errorState`, `#bookplate`); each mounts inside its matching UI container via `<Teleport>`.
-- Both wrappers expose `setMaterials()` on refs/`defineExpose` and sync `materials`, `theme`, `branding`, `locale`, `sound`, and controlled `page` / `v-model:page` reactively.
+- **React:** Pass `renderToolbar`, `renderLoading`, `renderToc`, `renderThumbnails`, `renderEmptyState`, `renderErrorState`, or `renderBookplate`; each renders inside its matching UI container via `createPortal` and toggles reactively via `book.setUI()`.
+- **Vue:** Use named scoped slots (`#toolbar`, `#loading`, `#toc`, `#thumbnails`, `#emptyState`, `#errorState`, `#bookplate`); each mounts inside its matching UI container via `<Teleport>` and updates reactively.
+- Both wrappers expose `setMaterials()`, `setPhysics()`, `setInteraction()`, `reload()`, `setBookmark()`, `toggleBookmark()`, and `search()` on refs/`defineExpose` and sync `materials`, `physics`, `interaction`, `theme`, `branding`, `locale`, `sound`, `ui`, and controlled `page` / `v-model:page` reactively.

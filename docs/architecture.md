@@ -17,7 +17,7 @@ TextureCache (Sliding-window LRU + pinned pages + AbortController)
    ▼
 BookRig (CoverMesh + PageStackMesh + TurningSheetPool + RibbonMesh)
    │
-   ├──▶ SceneManager (WebGL2, DPR clamp <= 2, PCFSoftShadowMap, ACESFilmic)
+   ├──▶ SceneManager (WebGL2, DPR clamp <= 2, PCFShadowMap, NeutralToneMapping, procedural IBL, on-demand render)
    ├──▶ RestingOverlayManager (CSS matrix3d projection when spread is resting)
    ├──▶ GestureController (touch-action: none, drag, swipe, pinch-zoom, double-tap)
    ├──▶ KeyboardA11y (ARIA region, polite live announcements, reduced-motion)
