@@ -1,5 +1,6 @@
 import {
   PaivaBook as CorePaivaBook,
+  type BookMaterialOptions,
   type BookViewMode,
   type PaivaBookBranding,
   type PaivaBookInstance,
@@ -7,12 +8,17 @@ import {
   type PaivaBookOptions,
   type PaivaBookState,
   type PaivaBookTheme,
+  type PaivaBookUIController,
+  type PaivaBookUIOptions,
   type SoundOptions,
 } from '@paiva-books/core';
+import { createDefaultUI } from '@paiva-books/core/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export interface UsePaivaBookOptions extends Omit<PaivaBookOptions, 'initialPage'> {
+export interface UsePaivaBookOptions
+  extends Omit<PaivaBookOptions, 'initialPage' | 'ui'> {
   initialPage?: number;
+  ui?: boolean | PaivaBookUIOptions | PaivaBookUIController;
 }
 
 const INITIAL_STATE: PaivaBookState = {
@@ -30,6 +36,23 @@ const INITIAL_STATE: PaivaBookState = {
   isFlipping: false,
 };
 
+function isUIController(value: unknown): value is PaivaBookUIController {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'mount' in value &&
+    typeof (value as PaivaBookUIController).mount === 'function'
+  );
+}
+
+function resolveUIController(
+  ui: boolean | PaivaBookUIOptions | PaivaBookUIController | undefined,
+): false | PaivaBookUIController {
+  if (ui === false) return false;
+  if (isUIController(ui)) return ui;
+  return createDefaultUI(typeof ui === 'object' && ui !== null ? ui : {});
+}
+
 export function usePaivaBook(options: UsePaivaBookOptions) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<PaivaBookInstance | null>(null);
@@ -46,7 +69,10 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
     const el = containerRef.current;
     if (!el || typeof window === 'undefined') return;
 
-    const book = new CorePaivaBook(el, options);
+    const book = new CorePaivaBook(el, {
+      ...options,
+      ui: resolveUIController(options.ui),
+    });
     instanceRef.current = book;
     setState(book.getState());
 
@@ -106,6 +132,10 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
     instanceRef.current?.setBranding(branding);
   }, []);
 
+  const setMaterials = useCallback((materials: BookMaterialOptions) => {
+    instanceRef.current?.setMaterials(materials);
+  }, []);
+
   const setLocale = useCallback((messages: Partial<PaivaBookLocale>) => {
     instanceRef.current?.setLocale(messages);
   }, []);
@@ -123,6 +153,7 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
     setSound,
     setTheme,
     setBranding,
+    setMaterials,
     setLocale,
   };
 }
