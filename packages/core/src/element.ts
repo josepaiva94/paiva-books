@@ -3,7 +3,14 @@ import type { PaivaBookBranding } from './types/branding';
 import type { BookViewMode, PaivaBookEvents, ReadingDirection } from './types/events';
 import type { PaivaBookLocale } from './types/locale';
 import type { BindingPreset, BookMaterialOptions } from './types/materials';
-import type { PaivaBookInstance, PaivaBookOptions, PaivaBookState, SoundOptions } from './types/options';
+import type {
+  InteractionOptions,
+  PaivaBookInstance,
+  PaivaBookOptions,
+  PaivaBookState,
+  PhysicsOptions,
+  SoundOptions,
+} from './types/options';
 import type { PageSource } from './types/source';
 import type { LightingPreset, PaivaBookTheme, ThemePreset } from './types/theme';
 import type { PaivaBookUIController, PaivaBookUIOptions, PaivaBookUISlots } from './types/ui';
@@ -32,6 +39,7 @@ const EVENT_NAME_MAP: { [K in keyof PaivaBookEvents]: string } = {
   zoomChange: 'pb-zoom-change',
   themeChange: 'pb-theme-change',
   modeChange: 'pb-mode-change',
+  bookmarkChange: 'pb-bookmark-change',
   sourceError: 'pb-source-error',
 };
 
@@ -56,6 +64,7 @@ export class PaivaBookElement extends BaseHTMLElement {
     'headless',
     'binding',
     'lighting',
+    'book-title',
     'title',
   ];
 
@@ -68,6 +77,8 @@ export class PaivaBookElement extends BaseHTMLElement {
   private _instance: PaivaBookInstance | null = null;
   private _stageEl: HTMLDivElement | null = null;
   private _shadowReady = false;
+  private _slotObserver: MutationObserver | null = null;
+  private _lastSlotSignature = '';
   private readonly _unsubs: Array<() => void> = [];
 
   get source(): PageSource | null {
@@ -131,7 +142,9 @@ export class PaivaBookElement extends BaseHTMLElement {
 
   set ui(value: boolean | PaivaBookUIOptions | PaivaBookUIController | undefined) {
     this._ui = value;
-    if (this.isConnected && this._source) {
+    if (this.isConnected && this._instance) {
+      this._instance.setUI(this.resolveUIController());
+    } else if (this.isConnected && this._source) {
       this.remountInstance();
     }
   }
@@ -142,12 +155,14 @@ export class PaivaBookElement extends BaseHTMLElement {
 
   connectedCallback(): void {
     this.ensureShadowDom();
+    this.startSlotObserver();
     if (this._source && !this._instance) {
       this.remountInstance();
     }
   }
 
   disconnectedCallback(): void {
+    this.stopSlotObserver();
     this.teardownInstance();
   }
 
@@ -191,12 +206,19 @@ export class PaivaBookElement extends BaseHTMLElement {
       case 'binding':
         this._instance.setMaterials(this.resolveMaterialsConfig());
         break;
+      case 'book-title':
       case 'title':
-        this._instance.setBranding({ title: newValue ?? undefined });
+        this._instance.setBranding({ title: this.resolveBrandingConfig().title });
+        break;
+      case 'headless':
+        this._instance.setUI(this.resolveUIController());
         break;
       case 'direction':
+        if (newValue === 'ltr' || newValue === 'rtl') {
+          this._instance.setInteraction({ direction: newValue });
+        }
+        break;
       case 'show-cover':
-      case 'headless':
         if (this.isConnected && this._source) {
           this.remountInstance();
         }
@@ -216,6 +238,10 @@ export class PaivaBookElement extends BaseHTMLElement {
 
   goToPage(page: number, options?: { animate?: boolean }): Promise<void> {
     return this._instance ? this._instance.goToPage(page, options) : Promise.resolve();
+  }
+
+  reload(): Promise<void> {
+    return this._instance ? this._instance.reload() : Promise.resolve();
   }
 
   setZoom(level: number, origin?: { x: number; y: number }): void {
@@ -249,6 +275,31 @@ export class PaivaBookElement extends BaseHTMLElement {
     this._instance?.setMaterials(materials);
   }
 
+  setPhysics(physics: PhysicsOptions): void {
+    this._instance?.setPhysics(physics);
+  }
+
+  setInteraction(interaction: Partial<InteractionOptions>): void {
+    this._instance?.setInteraction(interaction);
+  }
+
+  setUI(ui: false | PaivaBookUIController): void {
+    this._ui = ui;
+    this._instance?.setUI(ui);
+  }
+
+  setBookmark(page: number | null): void {
+    this._instance?.setBookmark(page);
+  }
+
+  toggleBookmark(): void {
+    this._instance?.toggleBookmark();
+  }
+
+  search(query: string): Promise<Array<{ pageIndex: number; snippet: string }>> {
+    return this._instance ? this._instance.search(query) : Promise.resolve([]);
+  }
+
   setLocale(messages: Partial<PaivaBookLocale>): void {
     this._instance?.setLocale(messages);
   }
@@ -262,14 +313,45 @@ export class PaivaBookElement extends BaseHTMLElement {
   }
 
   destroy(): void {
+    this.stopSlotObserver();
     this.teardownInstance();
+  }
+
+  private getSlotSignature(): string {
+    return SLOT_MAPPINGS.filter(([slotName]) => Boolean(this.querySelector(`[slot="${slotName}"]`)))
+      .map(([slotName]) => slotName)
+      .join(',');
+  }
+
+  private startSlotObserver(): void {
+    if (this._slotObserver || typeof MutationObserver === 'undefined') return;
+    this._lastSlotSignature = this.getSlotSignature();
+    this._slotObserver = new MutationObserver(() => {
+      const next = this.getSlotSignature();
+      if (next !== this._lastSlotSignature) {
+        this._lastSlotSignature = next;
+        if (this._instance) {
+          this._instance.setUI(this.resolveUIController());
+        }
+      }
+    });
+    this._slotObserver.observe(this, {
+      childList: true,
+      attributes: true,
+      attributeFilter: ['slot'],
+    });
+  }
+
+  private stopSlotObserver(): void {
+    this._slotObserver?.disconnect();
+    this._slotObserver = null;
   }
 
   private ensureShadowDom(): void {
     if (this._shadowReady || typeof this.attachShadow !== 'function') return;
     const shadow = this.shadowRoot ?? this.attachShadow({ mode: 'open' });
 
-    const hostCss = `:host { display: block; position: relative; inline-size: 100%; block-size: 100%; min-block-size: 320px; }`;
+    const hostCss = `:host { display: block; position: relative; inline-size: 100%; block-size: 100%; min-block-size: 320px; } .pb-element-stage { position: absolute; inset: 0; }`;
     const combinedCss = `${hostCss}\n${themeCss}`;
 
     let adopted = false;
@@ -295,9 +377,6 @@ export class PaivaBookElement extends BaseHTMLElement {
     const stage = document.createElement('div');
     stage.className = 'pb-element-stage';
     stage.setAttribute('part', 'stage');
-    stage.style.width = '100%';
-    stage.style.height = '100%';
-    stage.style.position = 'relative';
     shadow.appendChild(stage);
 
     this._stageEl = stage;
@@ -326,7 +405,7 @@ export class PaivaBookElement extends BaseHTMLElement {
 
   private resolveBrandingConfig(): PaivaBookBranding {
     const base = this._branding ?? this._options.branding ?? {};
-    const titleAttr = this.getAttribute('title');
+    const titleAttr = this.getAttribute('book-title') ?? this.getAttribute('title');
     return {
       ...base,
       ...(titleAttr !== null ? { title: titleAttr } : {}),
@@ -355,6 +434,7 @@ export class PaivaBookElement extends BaseHTMLElement {
         };
       }
     }
+    this._lastSlotSignature = this.getSlotSignature();
 
     return createDefaultUI({
       ...uiOpts,

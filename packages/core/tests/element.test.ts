@@ -70,4 +70,41 @@ describe('<paiva-book> Custom Element', () => {
     expect(el.instance).toBeNull();
     expect(source.dispose).toHaveBeenCalledTimes(1);
   });
+
+  it('propagates book-title attribute and updates UI when named slots change dynamically without recreating source', async () => {
+    definePaivaBookElement();
+
+    const el = document.createElement('paiva-book') as PaivaBookElement;
+    el.setAttribute('book-title', 'Edition I');
+    const source = createElementTestSource();
+    el.source = source;
+    document.body.appendChild(el);
+
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(el.instance?.getBranding().title).toBe('Edition I');
+    el.setAttribute('book-title', 'Edition II');
+    expect(el.instance?.getBranding().title).toBe('Edition II');
+
+    const initialInstance = el.instance;
+    const toolbarSlotNode = document.createElement('div');
+    toolbarSlotNode.setAttribute('slot', 'toolbar');
+    toolbarSlotNode.textContent = 'Injected Toolbar';
+    el.appendChild(toolbarSlotNode);
+
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(el.instance).toBe(initialInstance);
+    expect(source.dispose).not.toHaveBeenCalled();
+    expect(el.shadowRoot?.querySelector('slot[name="toolbar"]')).not.toBeNull();
+
+    toolbarSlotNode.remove();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(el.instance).toBe(initialInstance);
+    expect(source.dispose).not.toHaveBeenCalled();
+    expect(el.shadowRoot?.querySelector('slot[name="toolbar"]')).toBeNull();
+
+    el.remove();
+    expect(source.dispose).toHaveBeenCalledTimes(1);
+  });
 });
