@@ -15,15 +15,25 @@ export interface BrandShowcasePreset {
   branding: PaivaBookBranding;
 }
 
+export function escapeXml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
 export function createBrandLogoDataUrl(
   label: string,
   bgColor: string,
   textColor: string,
 ): string {
+  const safeLabel = escapeXml(label);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="36" viewBox="0 0 160 36">
     <rect x="1" y="1" width="158" height="34" rx="8" fill="${bgColor}" stroke="${textColor}" stroke-opacity="0.25"/>
     <circle cx="18" cy="18" r="6" fill="${textColor}"/>
-    <text x="32" y="23" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="${textColor}">${label}</text>
+    <text x="32" y="23" font-family="system-ui, -apple-system, sans-serif" font-size="14" font-weight="700" fill="${textColor}">${safeLabel}</text>
   </svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
@@ -95,7 +105,7 @@ export function createEditorialImagePages(): ImagePageInput[] {
       full: svgPageDataUrl(`
         <rect width="800" height="1120" fill="${item.bg}"/>
         <rect x="56" y="56" width="688" height="1008" fill="none" stroke="#e2e8f0" stroke-width="2"/>
-        <text x="88" y="114" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="${item.accent}">${item.chapter.toUpperCase()}</text>
+        <text x="88" y="114" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="${item.accent}">${escapeXml(item.chapter.toUpperCase())}</text>
         <text x="88" y="190" font-family="Georgia, serif" font-size="42" font-weight="bold" fill="#0f172a">Plate 0${pageNum} — Material Study</text>
         <rect x="88" y="250" width="624" height="440" rx="14" fill="${item.accent}" fill-opacity="0.1" stroke="${item.accent}" stroke-opacity="0.3"/>
         <path d="${item.motif}" fill="${item.accent}" fill-opacity="0.28" stroke="${item.accent}" stroke-width="4"/>
@@ -180,12 +190,18 @@ export function createSamplePdfBytes(pageCount = 6): Uint8Array {
 
     const title = i === 0 ? 'PaivaBooks Sample PDF' : i === pageCount - 1 ? 'Back Cover' : `PDF Chapter ${i}`;
     const subtitle = `Rendered live via pdfjs-dist & LRU TextureCache (Page ${i + 1} of ${pageCount})`;
+    const bodyLine =
+      i === 1
+        ? 'Features isometric conical page-curl physics and dynamic shadows.'
+        : i === 2
+          ? 'Supports white-label theming, gilded edges, and full-text search.'
+          : 'Supports progressive scaling, outline extraction, and abort-on-scrub.';
     const stream = [
       '0.98 0.97 0.95 rg 0 0 595 842 re f',
       '0.15 0.39 0.92 RG 3 w 36 36 523 770 re S',
       'BT /F1 28 Tf 0.06 0.09 0.16 rg 64 720 Td (' + title + ') Tj ET',
       'BT /F1 14 Tf 0.28 0.33 0.41 rg 64 680 Td (' + subtitle + ') Tj ET',
-      'BT /F1 12 Tf 0.35 0.40 0.48 rg 64 630 Td (Supports progressive scaling, outline extraction, and abort-on-scrub.) Tj ET',
+      'BT /F1 12 Tf 0.35 0.40 0.48 rg 64 630 Td (' + bodyLine + ') Tj ET',
     ].join('\n');
 
     objects.push(
@@ -252,8 +268,9 @@ export function createBrandPresets(): BrandShowcasePreset[] {
           finish: 'leather',
           color: '#2c1810',
           foilMaskMap: foilMask,
+          foilColor: '#d4af37',
         },
-        spine: { color: '#2c1810', rounded: true },
+        spine: { color: '#2c1810', rounded: true, foilColor: '#d4af37' },
         endpapers: {
           front: { pattern: 'marbled', color: '#f3ead8', accentColor: '#7c2d12' },
           back: { pattern: 'marbled', color: '#f3ead8', accentColor: '#7c2d12' },

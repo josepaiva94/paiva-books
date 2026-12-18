@@ -99,7 +99,6 @@ export function App() {
 
       <main className="stage-wrap">
         <PaivaBook
-          key={customToolbar ? 'custom-tb' : 'default-tb'}
           ref={bookRef}
           source={source}
           page={page}

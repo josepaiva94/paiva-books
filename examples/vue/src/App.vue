@@ -97,7 +97,6 @@ function switchSource(kind: 'images' | 'html' | 'pdf') {
 
     <main class="stage-wrap">
       <PaivaBook
-        :key="customSlots ? 'custom-tb' : 'default-tb'"
         ref="bookRef"
         v-model:page="page"
         :source="source"

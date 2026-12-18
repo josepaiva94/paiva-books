@@ -12,7 +12,8 @@ body {
 .layout {
   display: grid;
   grid-template-columns: 300px 1fr;
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
 }
 
 .sidebar {
@@ -22,6 +23,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 18px;
+  overflow-y: auto;
 }
 
 .sidebar h1 {
@@ -87,7 +89,9 @@ body {
 
 .stage-wrap {
   position: relative;
+  min-width: 0;
   min-height: 540px;
+  overflow: hidden;
 }
 
 .stage {
@@ -103,6 +107,9 @@ paiva-book::part(toolbar) {
   .layout {
     grid-template-columns: 1fr;
     grid-template-rows: auto 70vh;
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
   }
   .sidebar {
     border-right: 0;
