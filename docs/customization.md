@@ -206,3 +206,19 @@ const book = new PaivaBook(container, {
 ```
 
 All UI sections expose CSS Shadow DOM parts (`part="ui"`, `part="toolbar"`, `part="progress"`, `part="toc"`, `part="thumbnails"`, `part="splash"`, `part="bookplate"`, `part="brand"`, `part="error"`, `part="empty"`).
+
+---
+
+## 6. `<paiva-book>` Web Component, React & Vue Slots
+
+### `<paiva-book>` Custom Element (`@paiva-books/core/element`)
+- **Attributes:** `theme`, `mode`, `direction`, `page`, `show-cover`, `sound-enabled`, `volume`, `headless`, `binding`, `lighting`, `title`
+- **Properties:** `.source`, `.options`, `.theme`, `.branding`, `.materials`, `.ui`, `.instance`
+- **Named Slots:** `toolbar`, `loading`, `toc`, `thumbnails`, `empty-state`, `error-state`, `bookplate`
+- **DOM Events (`CustomEvent`):** `pb-ready`, `pb-page-change`, `pb-flip-start`, `pb-flip-progress`, `pb-flip-end`, `pb-zoom-change`, `pb-theme-change`, `pb-mode-change`, `pb-source-error`
+- **Shadow Parts:** `::part(stage)`, `::part(ui)`, `::part(toolbar)`, `::part(progress)`, `::part(toc)`, `::part(thumbnails)`, `::part(splash)`, `::part(bookplate)`, `::part(brand)`, `::part(error)`, `::part(empty)`
+
+### React (`@paiva-books/react`) & Vue (`@paiva-books/vue`)
+- **React:** Pass `renderToolbar`, `renderLoading`, `renderToc`, `renderThumbnails`, `renderEmptyState`, `renderErrorState`, or `renderBookplate`; each renders inside its matching UI container via `createPortal`.
+- **Vue:** Use named scoped slots (`#toolbar`, `#loading`, `#toc`, `#thumbnails`, `#emptyState`, `#errorState`, `#bookplate`); each mounts inside its matching UI container via `<Teleport>`.
+- Both wrappers expose `setMaterials()` on refs/`defineExpose` and sync `materials`, `theme`, `branding`, `locale`, `sound`, and controlled `page` / `v-model:page` reactively.

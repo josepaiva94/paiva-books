@@ -88,4 +88,6 @@ Only import the subpath your bundle needs:
 - **Missing `workerSrc`:** `createPdfSource()` throws immediately if `workerSrc` is empty. Always pass Vite `?url` or a pinned CDN worker matching the installed `pdfjs-dist` version.
 - **Container sizing:** Ensure the host container has explicit dimensions (e.g. `width: 100%; height: 640px;`), or WebGL canvas height collapses to 0.
 - **SSR (Next.js / Nuxt):** Import components normally; never instantiate `new PaivaBook(...)` directly outside `useEffect` / `onMounted`.
-- **Headless Mode:** Pass `ui: false` (or omit `ui`) and drive navigation via `next()`, `prev()`, `goToPage(index)`, and event listeners (`ready`, `pageChange`, `flipStart`, `flipEnd`).
+- **Headless Mode:** Pass `ui: false` (or omit `ui` in vanilla core) and drive navigation via `next()`, `prev()`, `goToPage(index)`, and event listeners (`ready`, `pageChange`, `flipStart`, `flipEnd`).
+- **Web Component Slots & Parts:** With `<paiva-book>`, attach `<div slot="toolbar">` in light DOM and style Shadow DOM parts via `paiva-book::part(toolbar) { ... }`. React uses `renderToolbar` (`createPortal`), and Vue uses `#toolbar` (`<Teleport>`).
+- **Runtime Material Switching:** Call `book.setMaterials(...)` (or update the `materials` prop in React/Vue) to switch between `hardcover`/`softcover`, finishes, page edge foil, and ribbon bookmark without recreating the WebGL context.

@@ -115,15 +115,21 @@ const source = createImageSource({
 - **Phase 2 — 3D Engine, Curl Physics & Physical Materials:** Complete (`BookRig`, GLSL curl + shadow shaders, `CoverMesh`, `PageStackMesh`, `RibbonMesh`, `CameraRig`, `LightingRig`, `SceneManager`)
 - **Phase 3 — Content Adapters, Watermarking, Plugins & Sound:** Complete (`ImagePageSource`, `PdfPageSource`, `HtmlPageSource`, `RestingOverlayManager`, `TextureCache`, `WatermarkCompositor`, `ContentGuard`, `PluginManager`, `AudioController`)
 - **Phase 4 — Default Reader UI Chrome, Mobile Pinch/Pan & Accessibility:** Complete (`DefaultReaderUI`, `theme.css`, `ThemeManager`, `GestureController`, `KeyboardA11y`, reduced-motion crossfade, responsive `auto` breakpoint)
-- **Phase 5 — Full React/Vue Slot Portals, `<paiva-book>` Runtime & Example Apps:** Scheduled next
+- **Phase 5 — Full React/Vue Slot Portals, `<paiva-book>` Runtime & Example Apps:** Complete (`PaivaBookElement` with Shadow DOM/`::part()`/`<slot>`/`pb-*` events, React `createPortal` slot bridges, Vue `<Teleport>` slots, and Vanilla/React/Vue White-Label Showcase demos)
 
 ---
 
-## Development Commands
+## Development & Demo Commands
 
 ```bash
 pnpm install
 pnpm typecheck
 pnpm build
+pnpm build:examples
 pnpm test
+
+# Run interactive white-label showcase demos:
+pnpm --filter @paiva-books/example-vanilla dev
+pnpm --filter @paiva-books/example-react dev
+pnpm --filter @paiva-books/example-vue dev
 ```
