@@ -108,6 +108,7 @@ export interface PaivaBookInstance {
   setSound(options: Partial<Pick<SoundOptions, 'enabled' | 'volume' | 'muted'>>): void;
   setTheme(theme: PaivaBookTheme): void;
   setBranding(branding: Partial<PaivaBookBranding>): void;
+  setMaterials(materials: BookMaterialOptions): void;
   setLocale(messages: Partial<PaivaBookLocale>): void;
   registerPlugin(plugin: PaivaBookPlugin): void;
   unregisterPlugin(name: string): void;

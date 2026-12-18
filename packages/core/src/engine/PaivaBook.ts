@@ -19,6 +19,7 @@ import type {
   PaivaBookEvents,
 } from '../types/events';
 import type { PaivaBookLocale } from '../types/locale';
+import type { BookMaterialOptions } from '../types/materials';
 import type {
   PaivaBookInstance,
   PaivaBookOptions,
@@ -55,6 +56,7 @@ export class PaivaBook implements PaivaBookInstance {
   private requestedMode: BookViewMode;
   private resolvedTheme: ResolvedPaivaBookTheme;
   private branding: PaivaBookBranding;
+  private materials: BookMaterialOptions | undefined;
   private locale: PaivaBookLocale;
   private crossfadeTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
@@ -70,6 +72,7 @@ export class PaivaBook implements PaivaBookInstance {
     this.container = container;
     this.options = options;
     this.branding = { ...(options.branding ?? {}) };
+    this.materials = options.materials ? { ...options.materials } : undefined;
     this.locale = mergeLocale(options.locale);
     this.textureCache = new TextureCache(options.textureCacheSize ?? 8);
     this.watermarkCompositor = new WatermarkCompositor(this.branding.watermark);
@@ -264,7 +267,7 @@ export class PaivaBook implements PaivaBookInstance {
 
   private triggerFlipStartAudio(payload: PaivaBookEvents['flipStart']): void {
     if (!this.audioController) return;
-    const isHardcover = (this.options.materials?.binding ?? 'hardcover') === 'hardcover';
+    const isHardcover = (this.materials?.binding ?? 'hardcover') === 'hardcover';
     if (isHardcover && this.stateModel.getShowCover()) {
       const total = this.stateModel.getPageCount();
       const isBack =
@@ -749,6 +752,12 @@ export class PaivaBook implements PaivaBookInstance {
       }
     }
     if (this.options.ui) this.options.ui.update?.({});
+  }
+
+  setMaterials(materials: BookMaterialOptions): void {
+    this.assertNotDestroyed();
+    this.materials = { ...materials };
+    this.bookRig.updateMaterials(this.materials);
   }
 
   setLocale(messages: Partial<PaivaBookLocale>): void {

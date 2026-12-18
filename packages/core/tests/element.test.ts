@@ -1,0 +1,73 @@
+import { describe, expect, it, vi } from 'vitest';
+import { PaivaBookElement, definePaivaBookElement } from '../src/element';
+import type { PageSource } from '../src/types/source';
+
+function createElementTestSource(): PageSource {
+  return {
+    getPageCount: () => 4,
+    getPageAspectRatio: () => 0.75,
+    async renderPage(_index, opts) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 85;
+      return {
+        surface: canvas,
+        width: 64,
+        height: 85,
+        scale: opts.scale,
+        quality: opts.quality,
+      };
+    },
+    dispose: vi.fn(),
+  };
+}
+
+describe('<paiva-book> Custom Element', () => {
+  it('registers <paiva-book>, mounts into Shadow DOM, projects named slots, emits pb-* events, and disposes cleanly', async () => {
+    definePaivaBookElement();
+    expect(customElements.get('paiva-book')).toBe(PaivaBookElement);
+
+    const el = document.createElement('paiva-book') as PaivaBookElement;
+    el.setAttribute('theme', 'dark');
+    el.setAttribute('mode', 'single');
+
+    const customToolbar = document.createElement('div');
+    customToolbar.setAttribute('slot', 'toolbar');
+    customToolbar.textContent = 'Custom Element Toolbar';
+    el.appendChild(customToolbar);
+
+    const readySpy = vi.fn();
+    const pageSpy = vi.fn();
+    el.addEventListener('pb-ready', readySpy);
+    el.addEventListener('pb-page-change', pageSpy);
+
+    const source = createElementTestSource();
+    el.source = source;
+    document.body.appendChild(el);
+
+    await new Promise((r) => setTimeout(r, 30));
+
+    expect(el.shadowRoot).not.toBeNull();
+    const stage = el.shadowRoot?.querySelector('[part="stage"]');
+    expect(stage?.getAttribute('data-pb-theme')).toBe('dark');
+
+    // Named <slot name="toolbar"> projected into DefaultReaderUI toolbar host
+    const slotEl = el.shadowRoot?.querySelector('slot[name="toolbar"]');
+    expect(slotEl).not.toBeNull();
+
+    expect(readySpy).toHaveBeenCalledTimes(1);
+    expect(el.getState()?.mode).toBe('single');
+
+    // Attribute updates sync to instance
+    el.setAttribute('page', '2');
+    expect(el.getState()?.currentPage).toBe(2);
+    expect(pageSpy).toHaveBeenCalled();
+
+    el.setAttribute('theme', 'sepia');
+    expect(stage?.getAttribute('data-pb-theme')).toBe('sepia');
+
+    el.remove();
+    expect(el.instance).toBeNull();
+    expect(source.dispose).toHaveBeenCalledTimes(1);
+  });
+});
