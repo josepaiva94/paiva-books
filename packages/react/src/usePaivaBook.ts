@@ -2,6 +2,7 @@ import {
   PaivaBook as CorePaivaBook,
   type BookMaterialOptions,
   type BookViewMode,
+  type InteractionOptions,
   type PaivaBookBranding,
   type PaivaBookInstance,
   type PaivaBookLocale,
@@ -10,6 +11,7 @@ import {
   type PaivaBookTheme,
   type PaivaBookUIController,
   type PaivaBookUIOptions,
+  type PhysicsOptions,
   type SoundOptions,
 } from '@paiva-books/core';
 import { createDefaultUI } from '@paiva-books/core/ui';
@@ -34,6 +36,7 @@ const INITIAL_STATE: PaivaBookState = {
   soundEnabled: true,
   volume: 0.65,
   isFlipping: false,
+  bookmarkedPage: null,
 };
 
 function isUIController(value: unknown): value is PaivaBookUIController {
@@ -56,6 +59,7 @@ function resolveUIController(
 export function usePaivaBook(options: UsePaivaBookOptions) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<PaivaBookInstance | null>(null);
+  const mountedSyncRef = useRef(false);
   const [state, setState] = useState<PaivaBookState>(() => ({
     ...INITIAL_STATE,
     currentPage: options.initialPage ?? 0,
@@ -74,6 +78,7 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
       ui: resolveUIController(options.ui),
     });
     instanceRef.current = book;
+    mountedSyncRef.current = false;
     setState(book.getState());
 
     const sync = () => setState(book.getState());
@@ -84,14 +89,62 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
       book.on('flipEnd', sync),
       book.on('zoomChange', sync),
       book.on('modeChange', sync),
+      book.on('bookmarkChange', sync),
     ];
 
     return () => {
       for (const unsub of unsubs) unsub();
       book.destroy();
       instanceRef.current = null;
+      mountedSyncRef.current = false;
     };
   }, [options.source]);
+
+  useEffect(() => {
+    const book = instanceRef.current;
+    if (!book) return;
+    if (!mountedSyncRef.current) {
+      mountedSyncRef.current = true;
+      return;
+    }
+    if (options.theme) book.setTheme(options.theme);
+  }, [options.theme]);
+
+  useEffect(() => {
+    if (mountedSyncRef.current && options.branding) {
+      instanceRef.current?.setBranding(options.branding);
+    }
+  }, [options.branding]);
+
+  useEffect(() => {
+    if (mountedSyncRef.current && options.materials) {
+      instanceRef.current?.setMaterials(options.materials);
+    }
+  }, [options.materials]);
+
+  useEffect(() => {
+    if (mountedSyncRef.current && options.physics) {
+      instanceRef.current?.setPhysics(options.physics);
+    }
+  }, [options.physics]);
+
+  useEffect(() => {
+    if (mountedSyncRef.current && options.interaction) {
+      instanceRef.current?.setInteraction(options.interaction);
+    }
+  }, [options.interaction]);
+
+  useEffect(() => {
+    if (mountedSyncRef.current && options.sound) {
+      instanceRef.current?.setSound(options.sound);
+    }
+  }, [options.sound]);
+
+  useEffect(() => {
+    if (mountedSyncRef.current && options.locale) {
+      instanceRef.current?.setLocale(options.locale);
+    }
+  }, [options.locale]);
 
   const next = useCallback(async () => {
     await instanceRef.current?.next();
@@ -103,6 +156,10 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
 
   const goToPage = useCallback(async (page: number, goToOpts?: { animate?: boolean }) => {
     await instanceRef.current?.goToPage(page, goToOpts);
+  }, []);
+
+  const reload = useCallback(async () => {
+    await instanceRef.current?.reload();
   }, []);
 
   const setZoom = useCallback((level: number, origin?: { x: number; y: number }) => {
@@ -136,6 +193,26 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
     instanceRef.current?.setMaterials(materials);
   }, []);
 
+  const setPhysics = useCallback((physics: PhysicsOptions) => {
+    instanceRef.current?.setPhysics(physics);
+  }, []);
+
+  const setInteraction = useCallback((interaction: Partial<InteractionOptions>) => {
+    instanceRef.current?.setInteraction(interaction);
+  }, []);
+
+  const setBookmark = useCallback((page: number | null) => {
+    instanceRef.current?.setBookmark(page);
+  }, []);
+
+  const toggleBookmark = useCallback(() => {
+    instanceRef.current?.toggleBookmark();
+  }, []);
+
+  const search = useCallback(async (query: string) => {
+    return instanceRef.current ? instanceRef.current.search(query) : [];
+  }, []);
+
   const setLocale = useCallback((messages: Partial<PaivaBookLocale>) => {
     instanceRef.current?.setLocale(messages);
   }, []);
@@ -147,6 +224,7 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
     next,
     prev,
     goToPage,
+    reload,
     setZoom,
     resetView,
     setMode,
@@ -154,6 +232,11 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
     setTheme,
     setBranding,
     setMaterials,
+    setPhysics,
+    setInteraction,
+    setBookmark,
+    toggleBookmark,
+    search,
     setLocale,
   };
 }

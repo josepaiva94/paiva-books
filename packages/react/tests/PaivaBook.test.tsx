@@ -22,6 +22,9 @@ function createMockSource(): PageSource & { dispose: ReturnType<typeof vi.fn> } 
       };
     },
     dispose: vi.fn(),
+    async getOutline() {
+      return [{ id: 'ch1', title: 'Chapter 1', pageIndex: 1 }];
+    },
   };
 }
 
@@ -83,6 +86,82 @@ describe('@paiva-books/react', () => {
 
     // StrictMode runs mount -> cleanup -> mount, plus final unmount = 2 disposes
     expect(source.dispose).toHaveBeenCalledTimes(2);
+    host.remove();
+  });
+
+  it('reactively updates renderToolbar and ui without remounting CorePaivaBook, and passes book to renderToc and renderThumbnails', async () => {
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+
+    const source = createMockSource();
+    const bookRef = createRef<PaivaBookRef>();
+    const tocBookSpy = vi.fn();
+    const thumbsBookSpy = vi.fn();
+
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <PaivaBook
+          ref={bookRef}
+          source={source}
+          ui={{ toolbar: { items: ['toc', 'thumbnails', 'prev', 'next'] } }}
+          renderToc={({ book, items }) => {
+            tocBookSpy(book);
+            return <div data-testid="custom-toc">TOC ({items.length})</div>;
+          }}
+          renderThumbnails={({ book, pageCount }) => {
+            thumbsBookSpy(book);
+            return <div data-testid="custom-thumbs">Thumbs ({pageCount})</div>;
+          }}
+        />,
+      );
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const initialInstance = bookRef.current?.getInstance();
+    expect(initialInstance).not.toBeNull();
+    expect(source.dispose).toHaveBeenCalledTimes(0);
+
+    // Open TOC and thumbnails drawers and confirm book instance is passed to custom renderers
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('button[aria-label="Table of contents"]')?.click();
+      await new Promise((r) => setTimeout(r, 15));
+    });
+    expect(host.querySelector('[data-testid="custom-toc"]')?.textContent).toBe('TOC (1)');
+    expect(tocBookSpy).toHaveBeenCalledWith(initialInstance);
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('button[aria-label="Page thumbnails"]')?.click();
+      await new Promise((r) => setTimeout(r, 15));
+    });
+    expect(host.querySelector('[data-testid="custom-thumbs"]')?.textContent).toBe('Thumbs (6)');
+    expect(thumbsBookSpy).toHaveBeenCalledWith(initialInstance);
+
+    // Toggle renderToolbar on without unmounting/remounting CorePaivaBook
+    await act(async () => {
+      root.render(
+        <PaivaBook
+          ref={bookRef}
+          source={source}
+          renderToolbar={({ book }) => (
+            <button type="button" data-testid="toggled-toolbar" onClick={() => void book.next()}>
+              Injected
+            </button>
+          )}
+        />,
+      );
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    expect(bookRef.current?.getInstance()).toBe(initialInstance);
+    expect(source.dispose).toHaveBeenCalledTimes(0);
+    expect(host.querySelector('[data-testid="toggled-toolbar"]')?.textContent).toBe('Injected');
+
+    await act(async () => {
+      root.unmount();
+    });
+    expect(source.dispose).toHaveBeenCalledTimes(1);
     host.remove();
   });
 });

@@ -21,6 +21,9 @@ function createMockSource(): PageSource & { dispose: ReturnType<typeof vi.fn> } 
       };
     },
     dispose: vi.fn(),
+    async getOutline() {
+      return [{ id: 'ch1', title: 'Chapter 1', pageIndex: 1 }];
+    },
   };
 }
 
@@ -82,6 +85,81 @@ describe('@paiva-books/vue', () => {
     bookRef.value?.setMaterials({ binding: 'softcover' });
     bookRef.value?.setTheme({ preset: 'dark' });
     expect(host.querySelector('[data-pb-root]')?.getAttribute('data-pb-theme')).toBe('dark');
+
+    app.unmount();
+    expect(source.dispose).toHaveBeenCalledTimes(1);
+    host.remove();
+  });
+
+  it('reactively updates slots/ui without remounting and passes book to #toc and #thumbnails slots', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+
+    const source = createMockSource();
+    const bookRef = ref<InstanceType<typeof PaivaBook> | null>(null);
+    const showCustomToolbar = ref(false);
+    const tocBookSpy = vi.fn();
+    const thumbsBookSpy = vi.fn();
+
+    const Wrapper = defineComponent({
+      setup() {
+        return () => {
+          const slots: Record<string, (ctx: any) => unknown> = {
+            toc: ({ book, items }) => {
+              tocBookSpy(book);
+              return h('div', { 'data-testid': 'vue-toc' }, `TOC (${items.length})`);
+            },
+            thumbnails: ({ book, pageCount }) => {
+              thumbsBookSpy(book);
+              return h('div', { 'data-testid': 'vue-thumbs' }, `Thumbs (${pageCount})`);
+            },
+          };
+          if (showCustomToolbar.value) {
+            slots.toolbar = () => h('div', { 'data-testid': 'vue-dynamic-toolbar' }, 'Dynamic');
+          }
+          return h(
+            PaivaBook,
+            {
+              ref: bookRef,
+              source,
+              ui: { toolbar: { items: ['toc', 'thumbnails', 'prev', 'next'] } },
+            },
+            slots,
+          );
+        };
+      },
+    });
+
+    const app = createApp(Wrapper);
+    app.mount(host);
+    await new Promise((r) => setTimeout(r, 30));
+    await nextTick();
+
+    const initialInstance = bookRef.value?.getInstance();
+    expect(initialInstance).not.toBeNull();
+    expect(source.dispose).toHaveBeenCalledTimes(0);
+
+    host.querySelector<HTMLButtonElement>('button[aria-label="Table of contents"]')?.click();
+    await new Promise((r) => setTimeout(r, 15));
+    await nextTick();
+    expect(host.querySelector('[data-testid="vue-toc"]')?.textContent).toBe('TOC (1)');
+    expect(tocBookSpy).toHaveBeenCalledWith(initialInstance);
+
+    host.querySelector<HTMLButtonElement>('button[aria-label="Page thumbnails"]')?.click();
+    await new Promise((r) => setTimeout(r, 15));
+    await nextTick();
+    expect(host.querySelector('[data-testid="vue-thumbs"]')?.textContent).toBe('Thumbs (6)');
+    expect(thumbsBookSpy).toHaveBeenCalledWith(initialInstance);
+
+    // Toggle #toolbar slot dynamically without remounting CorePaivaBook
+    showCustomToolbar.value = true;
+    await nextTick();
+    await new Promise((r) => setTimeout(r, 20));
+    await nextTick();
+
+    expect(bookRef.value?.getInstance()).toBe(initialInstance);
+    expect(source.dispose).toHaveBeenCalledTimes(0);
+    expect(host.querySelector('[data-testid="vue-dynamic-toolbar"]')?.textContent).toBe('Dynamic');
 
     app.unmount();
     expect(source.dispose).toHaveBeenCalledTimes(1);

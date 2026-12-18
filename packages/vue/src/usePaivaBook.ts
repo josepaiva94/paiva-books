@@ -2,6 +2,7 @@ import {
   PaivaBook as CorePaivaBook,
   type BookMaterialOptions,
   type BookViewMode,
+  type InteractionOptions,
   type PaivaBookBranding,
   type PaivaBookInstance,
   type PaivaBookLocale,
@@ -10,10 +11,11 @@ import {
   type PaivaBookTheme,
   type PaivaBookUIController,
   type PaivaBookUIOptions,
+  type PhysicsOptions,
   type SoundOptions,
 } from '@paiva-books/core';
 import { createDefaultUI } from '@paiva-books/core/ui';
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 
 export interface UsePaivaBookOptions extends Omit<PaivaBookOptions, 'ui'> {
   ui?: boolean | PaivaBookUIOptions | PaivaBookUIController;
@@ -52,6 +54,7 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
     soundEnabled: options.sound?.enabled ?? true,
     volume: options.sound?.volume ?? 0.65,
     isFlipping: false,
+    bookmarkedPage: null,
   });
 
   const unsubs: Array<() => void> = [];
@@ -77,8 +80,59 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
       book.on('flipEnd', sync),
       book.on('zoomChange', sync),
       book.on('modeChange', sync),
+      book.on('bookmarkChange', sync),
     );
   });
+
+  watch(
+    () => options.theme,
+    (next) => {
+      if (next) instance.value?.setTheme(next);
+    },
+    { deep: true },
+  );
+  watch(
+    () => options.branding,
+    (next) => {
+      if (next) instance.value?.setBranding(next);
+    },
+    { deep: true },
+  );
+  watch(
+    () => options.materials,
+    (next) => {
+      if (next) instance.value?.setMaterials(next);
+    },
+    { deep: true },
+  );
+  watch(
+    () => options.physics,
+    (next) => {
+      if (next) instance.value?.setPhysics(next);
+    },
+    { deep: true },
+  );
+  watch(
+    () => options.interaction,
+    (next) => {
+      if (next) instance.value?.setInteraction(next);
+    },
+    { deep: true },
+  );
+  watch(
+    () => options.sound,
+    (next) => {
+      if (next) instance.value?.setSound(next);
+    },
+    { deep: true },
+  );
+  watch(
+    () => options.locale,
+    (next) => {
+      if (next) instance.value?.setLocale(next);
+    },
+    { deep: true },
+  );
 
   onBeforeUnmount(() => {
     for (const unsub of unsubs) unsub();
@@ -95,6 +149,7 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
     prev: async () => instance.value?.prev(),
     goToPage: async (page: number, opts?: { animate?: boolean }) =>
       instance.value?.goToPage(page, opts),
+    reload: async () => instance.value?.reload(),
     setZoom: (level: number, origin?: { x: number; y: number }) =>
       instance.value?.setZoom(level, origin),
     resetView: () => instance.value?.resetView(),
@@ -106,6 +161,12 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
       instance.value?.setBranding(branding),
     setMaterials: (materials: BookMaterialOptions) =>
       instance.value?.setMaterials(materials),
+    setPhysics: (physics: PhysicsOptions) => instance.value?.setPhysics(physics),
+    setInteraction: (interaction: Partial<InteractionOptions>) =>
+      instance.value?.setInteraction(interaction),
+    setBookmark: (page: number | null) => instance.value?.setBookmark(page),
+    toggleBookmark: () => instance.value?.toggleBookmark(),
+    search: async (query: string) => (instance.value ? instance.value.search(query) : []),
     setLocale: (messages: Partial<PaivaBookLocale>) => instance.value?.setLocale(messages),
   };
 }

@@ -23,6 +23,7 @@ import { createDefaultUI } from '@paiva-books/core/ui';
 import {
   onBeforeUnmount,
   onMounted,
+  onUpdated,
   ref,
   shallowRef,
   useSlots,
@@ -62,17 +63,18 @@ const emit = defineEmits<{
   zoomChange: [payload: PaivaBookEvents['zoomChange']];
   themeChange: [payload: PaivaBookEvents['themeChange']];
   modeChange: [payload: PaivaBookEvents['modeChange']];
+  bookmarkChange: [payload: PaivaBookEvents['bookmarkChange']];
   sourceError: [payload: PaivaBookEvents['sourceError']];
 }>();
 
 defineSlots<{
   toolbar?: (props: { book: PaivaBookInstance; state: PaivaBookState }) => unknown;
   loading?: (props: { progress: number }) => unknown;
-  toc?: (props: { items: OutlineItem[] }) => unknown;
-  thumbnails?: (props: { pageCount: number }) => unknown;
-  emptyState?: () => unknown;
-  errorState?: (props: { error: Error; retry: () => void }) => unknown;
-  bookplate?: (props: { branding: PaivaBookBranding }) => unknown;
+  toc?: (props: { book: PaivaBookInstance; items: OutlineItem[] }) => unknown;
+  thumbnails?: (props: { book: PaivaBookInstance; pageCount: number }) => unknown;
+  emptyState?: (props: { book: PaivaBookInstance }) => unknown;
+  errorState?: (props: { book: PaivaBookInstance; error: Error; retry: () => void }) => unknown;
+  bookplate?: (props: { book: PaivaBookInstance; branding: PaivaBookBranding }) => unknown;
 }>();
 
 const slots = useSlots();
@@ -95,6 +97,15 @@ const errorStateSlot = shallowRef<SlotTarget<{ error: Error; retry: () => void }
 const bookplateSlot = shallowRef<SlotTarget<{ branding: PaivaBookBranding }> | null>(null);
 
 const unsubs: Array<() => void> = [];
+let lastSlotMask = '';
+
+const slotMap = slots as Record<string, unknown>;
+
+function computeSlotMask(): string {
+  return ['toolbar', 'loading', 'toc', 'thumbnails', 'emptyState', 'errorState', 'bookplate']
+    .map((name) => (slotMap[name] ? '1' : '0'))
+    .join('');
+}
 
 function isUIController(value: unknown): value is PaivaBookUIController {
   return (
@@ -106,6 +117,7 @@ function isUIController(value: unknown): value is PaivaBookUIController {
 }
 
 function buildUIController(): false | PaivaBookUIController {
+  lastSlotMask = computeSlotMask();
   if (props.ui === false) return false;
   if (isUIController(props.ui)) return props.ui;
 
@@ -117,7 +129,7 @@ function buildUIController(): false | PaivaBookUIController {
     name: string,
     targetRef: { value: SlotTarget<T> | null },
   ) => {
-    if (!slots[name]) return undefined;
+    if (!slotMap[name]) return undefined;
     return (hostEl: HTMLElement, ctx: T) => {
       targetRef.value = { el: hostEl, ctx };
       return () => {
@@ -142,6 +154,18 @@ function buildUIController(): false | PaivaBookUIController {
   if (bp) mergedSlots.bookplate = bp;
 
   return createDefaultUI({ ...uiOpts, slots: mergedSlots });
+}
+
+function refreshUI() {
+  if (!instance.value) return;
+  toolbarSlot.value = null;
+  loadingSlot.value = null;
+  tocSlot.value = null;
+  thumbnailsSlot.value = null;
+  emptyStateSlot.value = null;
+  errorStateSlot.value = null;
+  bookplateSlot.value = null;
+  instance.value.setUI(buildUIController());
 }
 
 function mountBook() {
@@ -202,6 +226,10 @@ function mountBook() {
       sync();
       emit('modeChange', payload);
     }),
+    book.on('bookmarkChange', (payload) => {
+      sync();
+      emit('bookmarkChange', payload);
+    }),
     book.on('sourceError', (payload) => emit('sourceError', payload)),
   );
 }
@@ -223,10 +251,21 @@ function cleanupBook() {
 
 onMounted(mountBook);
 onBeforeUnmount(cleanupBook);
+onUpdated(() => {
+  if (instance.value && computeSlotMask() !== lastSlotMask) {
+    refreshUI();
+  }
+});
 
 watch(
   () => props.source,
   () => mountBook(),
+);
+
+watch(
+  () => props.ui,
+  () => refreshUI(),
+  { deep: true },
 );
 
 watch(
@@ -265,6 +304,14 @@ watch(
 );
 
 watch(
+  () => props.physics,
+  (nextPhysics) => {
+    if (nextPhysics) instance.value?.setPhysics(nextPhysics);
+  },
+  { deep: true },
+);
+
+watch(
   () => props.locale,
   (nextLocale) => {
     if (nextLocale) instance.value?.setLocale(nextLocale);
@@ -281,10 +328,11 @@ watch(
 );
 
 watch(
-  () => props.interaction?.mode,
-  (nextMode) => {
-    if (nextMode) instance.value?.setMode(nextMode);
+  () => props.interaction,
+  (nextInteraction) => {
+    if (nextInteraction) instance.value?.setInteraction(nextInteraction);
   },
+  { deep: true },
 );
 
 defineExpose({
@@ -292,6 +340,7 @@ defineExpose({
   prev: async () => instance.value?.prev(),
   goToPage: async (page: number, opts?: { animate?: boolean }) =>
     instance.value?.goToPage(page, opts),
+  reload: async () => instance.value?.reload(),
   setZoom: (level: number, origin?: { x: number; y: number }) =>
     instance.value?.setZoom(level, origin),
   resetView: () => instance.value?.resetView(),
@@ -303,6 +352,12 @@ defineExpose({
     instance.value?.setBranding(nextBranding),
   setMaterials: (nextMaterials: BookMaterialOptions) =>
     instance.value?.setMaterials(nextMaterials),
+  setPhysics: (nextPhysics: PhysicsOptions) => instance.value?.setPhysics(nextPhysics),
+  setInteraction: (nextInteraction: Partial<InteractionOptions>) =>
+    instance.value?.setInteraction(nextInteraction),
+  setBookmark: (page: number | null) => instance.value?.setBookmark(page),
+  toggleBookmark: () => instance.value?.toggleBookmark(),
+  search: async (query: string) => (instance.value ? instance.value.search(query) : []),
   setLocale: (messages: Partial<PaivaBookLocale>) => instance.value?.setLocale(messages),
   getState: () => instance.value?.getState() ?? null,
   getInstance: () => instance.value,
@@ -317,24 +372,25 @@ defineExpose({
     <Teleport v-if="isClient && loadingSlot" :to="loadingSlot.el">
       <slot name="loading" :progress="loadingSlot.ctx.progress" />
     </Teleport>
-    <Teleport v-if="isClient && tocSlot" :to="tocSlot.el">
-      <slot name="toc" :items="tocSlot.ctx.items" />
+    <Teleport v-if="isClient && tocSlot && instance" :to="tocSlot.el">
+      <slot name="toc" :book="instance" :items="tocSlot.ctx.items" />
     </Teleport>
-    <Teleport v-if="isClient && thumbnailsSlot" :to="thumbnailsSlot.el">
-      <slot name="thumbnails" :pageCount="thumbnailsSlot.ctx.pageCount" />
+    <Teleport v-if="isClient && thumbnailsSlot && instance" :to="thumbnailsSlot.el">
+      <slot name="thumbnails" :book="instance" :pageCount="thumbnailsSlot.ctx.pageCount" />
     </Teleport>
-    <Teleport v-if="isClient && emptyStateSlot" :to="emptyStateSlot.el">
-      <slot name="emptyState" />
+    <Teleport v-if="isClient && emptyStateSlot && instance" :to="emptyStateSlot.el">
+      <slot name="emptyState" :book="instance" />
     </Teleport>
-    <Teleport v-if="isClient && errorStateSlot" :to="errorStateSlot.el">
+    <Teleport v-if="isClient && errorStateSlot && instance" :to="errorStateSlot.el">
       <slot
         name="errorState"
+        :book="instance"
         :error="errorStateSlot.ctx.error"
         :retry="errorStateSlot.ctx.retry"
       />
     </Teleport>
-    <Teleport v-if="isClient && bookplateSlot" :to="bookplateSlot.el">
-      <slot name="bookplate" :branding="bookplateSlot.ctx.branding" />
+    <Teleport v-if="isClient && bookplateSlot && instance" :to="bookplateSlot.el">
+      <slot name="bookplate" :book="instance" :branding="bookplateSlot.ctx.branding" />
     </Teleport>
   </div>
 </template>

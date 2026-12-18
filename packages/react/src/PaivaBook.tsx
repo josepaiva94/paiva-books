@@ -2,6 +2,7 @@ import {
   PaivaBook as CorePaivaBook,
   type BookMaterialOptions,
   type BookViewMode,
+  type InteractionOptions,
   type OutlineItem,
   type PaivaBookBranding,
   type PaivaBookEvents,
@@ -13,6 +14,7 @@ import {
   type PaivaBookUIController,
   type PaivaBookUIOptions,
   type PaivaBookUISlots,
+  type PhysicsOptions,
   type SoundOptions,
 } from '@paiva-books/core';
 import { createDefaultUI } from '@paiva-books/core/ui';
@@ -31,6 +33,7 @@ export interface PaivaBookRef {
   next(): Promise<void>;
   prev(): Promise<void>;
   goToPage(page: number, options?: { animate?: boolean }): Promise<void>;
+  reload(): Promise<void>;
   setZoom(level: number, origin?: { x: number; y: number }): void;
   resetView(): void;
   setMode(mode: BookViewMode): void;
@@ -38,6 +41,11 @@ export interface PaivaBookRef {
   setTheme(theme: PaivaBookTheme): void;
   setBranding(branding: Partial<PaivaBookBranding>): void;
   setMaterials(materials: BookMaterialOptions): void;
+  setPhysics(physics: PhysicsOptions): void;
+  setInteraction(interaction: Partial<InteractionOptions>): void;
+  setBookmark(page: number | null): void;
+  toggleBookmark(): void;
+  search(query: string): Promise<Array<{ pageIndex: number; snippet: string }>>;
   setLocale(messages: Partial<PaivaBookLocale>): void;
   getState(): Readonly<PaivaBookState> | null;
   getInstance(): PaivaBookInstance | null;
@@ -54,10 +62,14 @@ export interface PaivaBookProps
   style?: CSSProperties;
   renderToolbar?: (context: { book: PaivaBookInstance; state: PaivaBookState }) => ReactNode;
   renderLoading?: (context: { progress: number }) => ReactNode;
-  renderToc?: (context: { items: OutlineItem[] }) => ReactNode;
-  renderThumbnails?: (context: { pageCount: number }) => ReactNode;
+  renderToc?: (context: { book: PaivaBookInstance; items: OutlineItem[] }) => ReactNode;
+  renderThumbnails?: (context: { book: PaivaBookInstance; pageCount: number }) => ReactNode;
   renderEmptyState?: (context: { book: PaivaBookInstance }) => ReactNode;
-  renderErrorState?: (context: { error: Error; retry: () => void }) => ReactNode;
+  renderErrorState?: (context: {
+    book: PaivaBookInstance;
+    error: Error;
+    retry: () => void;
+  }) => ReactNode;
   renderBookplate?: (context: {
     book: PaivaBookInstance;
     branding: PaivaBookBranding;
@@ -70,6 +82,7 @@ export interface PaivaBookProps
   onZoomChange?: (payload: PaivaBookEvents['zoomChange']) => void;
   onThemeChange?: (payload: PaivaBookEvents['themeChange']) => void;
   onModeChange?: (payload: PaivaBookEvents['modeChange']) => void;
+  onBookmarkChange?: (payload: PaivaBookEvents['bookmarkChange']) => void;
   onSourceError?: (payload: PaivaBookEvents['sourceError']) => void;
 }
 
@@ -135,6 +148,7 @@ export const PaivaBook = forwardRef<PaivaBookRef, PaivaBookProps>(function Paiva
     onZoomChange,
     onThemeChange,
     onModeChange,
+    onBookmarkChange,
     onSourceError,
   } = props;
 
@@ -152,6 +166,7 @@ export const PaivaBook = forwardRef<PaivaBookRef, PaivaBookProps>(function Paiva
     onZoomChange,
     onThemeChange,
     onModeChange,
+    onBookmarkChange,
     onSourceError,
   });
   callbacksRef.current = {
@@ -163,6 +178,7 @@ export const PaivaBook = forwardRef<PaivaBookRef, PaivaBookProps>(function Paiva
     onZoomChange,
     onThemeChange,
     onModeChange,
+    onBookmarkChange,
     onSourceError,
   };
 
@@ -185,45 +201,63 @@ export const PaivaBook = forwardRef<PaivaBookRef, PaivaBookProps>(function Paiva
     renderBookplate,
   };
 
+  const slotMask = [
+    Boolean(renderToolbar),
+    Boolean(renderLoading),
+    Boolean(renderToc),
+    Boolean(renderThumbnails),
+    Boolean(renderEmptyState),
+    Boolean(renderErrorState),
+    Boolean(renderBookplate),
+  ]
+    .map((v) => (v ? '1' : '0'))
+    .join('');
+
+  const prevUiConfigRef = useRef<{
+    ui: PaivaBookProps['ui'];
+    slotMask: string;
+  } | null>(null);
+
+  const buildResolvedUI = (): false | PaivaBookUIController => {
+    if (ui === false) return false;
+    if (isUIController(ui)) return ui;
+
+    const uiOpts: PaivaBookUIOptions = typeof ui === 'object' && ui !== null ? { ...ui } : {};
+    const slots: PaivaBookUISlots = { ...(uiOpts.slots ?? {}) };
+
+    const bindSlot = <K extends keyof PortalTargetMap>(
+      key: K,
+      hasRenderer: () => boolean,
+    ) => {
+      if (!hasRenderer()) return;
+      (slots as Record<string, unknown>)[key] = (
+        hostEl: HTMLElement,
+        ctx: unknown,
+      ) => {
+        setPortals((prev) => ({ ...prev, [key]: { el: hostEl, ctx } }));
+        return () => {
+          setPortals((prev) => ({ ...prev, [key]: null }));
+        };
+      };
+    };
+
+    bindSlot('toolbar', () => Boolean(rendersRef.current.renderToolbar));
+    bindSlot('loading', () => Boolean(rendersRef.current.renderLoading));
+    bindSlot('toc', () => Boolean(rendersRef.current.renderToc));
+    bindSlot('thumbnails', () => Boolean(rendersRef.current.renderThumbnails));
+    bindSlot('emptyState', () => Boolean(rendersRef.current.renderEmptyState));
+    bindSlot('errorState', () => Boolean(rendersRef.current.renderErrorState));
+    bindSlot('bookplate', () => Boolean(rendersRef.current.renderBookplate));
+
+    return createDefaultUI({ ...uiOpts, slots });
+  };
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el || typeof window === 'undefined') return;
 
-    let resolvedUI: false | PaivaBookUIController;
-    if (ui === false) {
-      resolvedUI = false;
-    } else if (isUIController(ui)) {
-      resolvedUI = ui;
-    } else {
-      const uiOpts: PaivaBookUIOptions = typeof ui === 'object' && ui !== null ? { ...ui } : {};
-      const slots: PaivaBookUISlots = { ...(uiOpts.slots ?? {}) };
-
-      const bindSlot = <K extends keyof PortalTargetMap>(
-        key: K,
-        hasRenderer: () => boolean,
-      ) => {
-        if (!hasRenderer()) return;
-        (slots as Record<string, unknown>)[key] = (
-          hostEl: HTMLElement,
-          ctx: unknown,
-        ) => {
-          setPortals((prev) => ({ ...prev, [key]: { el: hostEl, ctx } }));
-          return () => {
-            setPortals((prev) => ({ ...prev, [key]: null }));
-          };
-        };
-      };
-
-      bindSlot('toolbar', () => Boolean(rendersRef.current.renderToolbar));
-      bindSlot('loading', () => Boolean(rendersRef.current.renderLoading));
-      bindSlot('toc', () => Boolean(rendersRef.current.renderToc));
-      bindSlot('thumbnails', () => Boolean(rendersRef.current.renderThumbnails));
-      bindSlot('emptyState', () => Boolean(rendersRef.current.renderEmptyState));
-      bindSlot('errorState', () => Boolean(rendersRef.current.renderErrorState));
-      bindSlot('bookplate', () => Boolean(rendersRef.current.renderBookplate));
-
-      resolvedUI = createDefaultUI({ ...uiOpts, slots });
-    }
+    const resolvedUI = buildResolvedUI();
+    prevUiConfigRef.current = { ui, slotMask };
 
     const book = new CorePaivaBook(el, {
       source,
@@ -272,6 +306,10 @@ export const PaivaBook = forwardRef<PaivaBookRef, PaivaBookProps>(function Paiva
         syncState();
         callbacksRef.current.onModeChange?.(p);
       }),
+      book.on('bookmarkChange', (p) => {
+        syncState();
+        callbacksRef.current.onBookmarkChange?.(p);
+      }),
       book.on('sourceError', (p) => callbacksRef.current.onSourceError?.(p)),
     ];
 
@@ -280,9 +318,25 @@ export const PaivaBook = forwardRef<PaivaBookRef, PaivaBookProps>(function Paiva
       setPortals({});
       book.destroy();
       instanceRef.current = null;
+      prevUiConfigRef.current = null;
       setLiveState(null);
     };
   }, [source]);
+
+  useEffect(() => {
+    const book = instanceRef.current;
+    if (!book) return;
+    if (
+      prevUiConfigRef.current &&
+      prevUiConfigRef.current.ui === ui &&
+      prevUiConfigRef.current.slotMask === slotMask
+    ) {
+      return;
+    }
+    prevUiConfigRef.current = { ui, slotMask };
+    setPortals({});
+    book.setUI(buildResolvedUI());
+  }, [ui, slotMask]);
 
   useEffect(() => {
     if (page !== undefined && instanceRef.current) {
@@ -312,6 +366,12 @@ export const PaivaBook = forwardRef<PaivaBookRef, PaivaBookProps>(function Paiva
   }, [materials]);
 
   useEffect(() => {
+    if (physics && instanceRef.current) {
+      instanceRef.current.setPhysics(physics);
+    }
+  }, [physics]);
+
+  useEffect(() => {
     if (locale && instanceRef.current) {
       instanceRef.current.setLocale(locale);
     }
@@ -324,10 +384,10 @@ export const PaivaBook = forwardRef<PaivaBookRef, PaivaBookProps>(function Paiva
   }, [sound]);
 
   useEffect(() => {
-    if (interaction?.mode && instanceRef.current) {
-      instanceRef.current.setMode(interaction.mode);
+    if (interaction && instanceRef.current) {
+      instanceRef.current.setInteraction(interaction);
     }
-  }, [interaction?.mode]);
+  }, [interaction]);
 
   useImperativeHandle(
     ref,
@@ -341,6 +401,9 @@ export const PaivaBook = forwardRef<PaivaBookRef, PaivaBookProps>(function Paiva
       goToPage: async (target, opts) => {
         await instanceRef.current?.goToPage(target, opts);
       },
+      reload: async () => {
+        await instanceRef.current?.reload();
+      },
       setZoom: (level, origin) => instanceRef.current?.setZoom(level, origin),
       resetView: () => instanceRef.current?.resetView(),
       setMode: (mode) => instanceRef.current?.setMode(mode),
@@ -348,6 +411,13 @@ export const PaivaBook = forwardRef<PaivaBookRef, PaivaBookProps>(function Paiva
       setTheme: (nextTheme) => instanceRef.current?.setTheme(nextTheme),
       setBranding: (nextBranding) => instanceRef.current?.setBranding(nextBranding),
       setMaterials: (nextMaterials) => instanceRef.current?.setMaterials(nextMaterials),
+      setPhysics: (nextPhysics) => instanceRef.current?.setPhysics(nextPhysics),
+      setInteraction: (nextInteraction) =>
+        instanceRef.current?.setInteraction(nextInteraction),
+      setBookmark: (targetPage) => instanceRef.current?.setBookmark(targetPage),
+      toggleBookmark: () => instanceRef.current?.toggleBookmark(),
+      search: (query) =>
+        instanceRef.current ? instanceRef.current.search(query) : Promise.resolve([]),
       setLocale: (nextLocale) => instanceRef.current?.setLocale(nextLocale),
       getState: () => instanceRef.current?.getState() ?? null,
       getInstance: () => instanceRef.current,
@@ -373,18 +443,41 @@ export const PaivaBook = forwardRef<PaivaBookRef, PaivaBookProps>(function Paiva
             portals.toolbar.el,
           )
         : null}
-      {ui === false && renderToolbar && instanceRef.current && liveState
-        ? renderToolbar({ book: instanceRef.current, state: liveState })
-        : null}
+      {ui === false && renderToolbar && instanceRef.current && liveState ? (
+        <div
+          style={{
+            position: 'absolute',
+            insetInline: 0,
+            insetBlockEnd: 16,
+            display: 'flex',
+            justifyContent: 'center',
+            pointerEvents: 'none',
+            zIndex: 20,
+          }}
+        >
+          <div style={{ pointerEvents: 'auto' }} data-pb-ui="">
+            {renderToolbar({ book: instanceRef.current, state: liveState })}
+          </div>
+        </div>
+      ) : null}
       {canPortal && portals.loading?.el && renderLoading
         ? createPortal(renderLoading({ progress: portals.loading.ctx.progress }), portals.loading.el)
         : null}
-      {canPortal && portals.toc?.el && renderToc
-        ? createPortal(renderToc({ items: portals.toc.ctx.items }), portals.toc.el)
-        : null}
-      {canPortal && portals.thumbnails?.el && renderThumbnails
+      {canPortal && portals.toc?.el && renderToc && instanceRef.current
         ? createPortal(
-            renderThumbnails({ pageCount: portals.thumbnails.ctx.pageCount }),
+            renderToc({
+              book: instanceRef.current,
+              items: portals.toc.ctx.items,
+            }),
+            portals.toc.el,
+          )
+        : null}
+      {canPortal && portals.thumbnails?.el && renderThumbnails && instanceRef.current
+        ? createPortal(
+            renderThumbnails({
+              book: instanceRef.current,
+              pageCount: portals.thumbnails.ctx.pageCount,
+            }),
             portals.thumbnails.el,
           )
         : null}
@@ -394,9 +487,10 @@ export const PaivaBook = forwardRef<PaivaBookRef, PaivaBookProps>(function Paiva
             portals.emptyState.el,
           )
         : null}
-      {canPortal && portals.errorState?.el && renderErrorState
+      {canPortal && portals.errorState?.el && renderErrorState && instanceRef.current
         ? createPortal(
             renderErrorState({
+              book: instanceRef.current,
               error: portals.errorState.ctx.error,
               retry: portals.errorState.ctx.retry,
             }),
