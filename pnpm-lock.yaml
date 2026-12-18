@@ -24,13 +24,95 @@ importers:
         specifier: ^3.0.9
         version: 3.2.7(happy-dom@17.6.3)
 
-  examples/react: {}
+  examples/react:
+    dependencies:
+      '@paiva-books/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@paiva-books/example-shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@paiva-books/react':
+        specifier: workspace:*
+        version: link:../../packages/react
+      pdfjs-dist:
+        specifier: ^4.10.38
+        version: 4.10.38
+      react:
+        specifier: ^19.0.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.0.0
+        version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@types/react':
+        specifier: ^19.0.10
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.0.4
+        version: 19.3.0(@types/react@19.3.4)
+      '@vitejs/plugin-react':
+        specifier: ^4.3.4
+        version: 4.7.0(vite@6.4.6)
+      typescript:
+        specifier: ^5.8.2
+        version: 5.9.3
+      vite:
+        specifier: ^6.2.0
+        version: 6.4.6
 
-  examples/shared: {}
+  examples/shared:
+    dependencies:
+      '@paiva-books/core':
+        specifier: workspace:*
+        version: link:../../packages/core
 
-  examples/vanilla: {}
+  examples/vanilla:
+    dependencies:
+      '@paiva-books/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@paiva-books/example-shared':
+        specifier: workspace:*
+        version: link:../shared
+      pdfjs-dist:
+        specifier: ^4.10.38
+        version: 4.10.38
+    devDependencies:
+      typescript:
+        specifier: ^5.8.2
+        version: 5.9.3
+      vite:
+        specifier: ^6.2.0
+        version: 6.4.6
 
-  examples/vue: {}
+  examples/vue:
+    dependencies:
+      '@paiva-books/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@paiva-books/example-shared':
+        specifier: workspace:*
+        version: link:../shared
+      '@paiva-books/vue':
+        specifier: workspace:*
+        version: link:../../packages/vue
+      pdfjs-dist:
+        specifier: ^4.10.38
+        version: 4.10.38
+      vue:
+        specifier: ^3.5.13
+        version: 3.5.48(typescript@5.9.3)
+    devDependencies:
+      '@vitejs/plugin-vue':
+        specifier: ^5.2.1
+        version: 5.2.4(vite@6.4.6)(vue@3.5.48(typescript@5.9.3))
+      typescript:
+        specifier: ^5.8.2
+        version: 5.9.3
+      vite:
+        specifier: ^6.2.0
+        version: 6.4.6
 
   packages/core:
     dependencies:

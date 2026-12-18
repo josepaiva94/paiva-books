@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PaivaBooks — Vanilla JS &amp; Web Component White-Label Showcase</title>
+  </head>
+  <body>
+    <div class="layout">
+      <aside class="sidebar">
+        <h1>PaivaBooks Vanilla</h1>
+        <p class="subtitle">Imperative API + &lt;paiva-book&gt; Web Component Showcase</p>
+
+        <section class="group">
+          <h2>Runtime Target</h2>
+          <div class="btn-row">
+            <button id="mode-imperative" type="button" class="chip active">new PaivaBook()</button>
+            <button id="mode-element" type="button" class="chip">&lt;paiva-book&gt;</button>
+          </div>
+        </section>
+
+        <section class="group">
+          <h2>Content Source</h2>
+          <div class="btn-row">
+            <button id="src-images" type="button" class="chip active">Images</button>
+            <button id="src-html" type="button" class="chip">Interactive HTML</button>
+            <button id="src-pdf" type="button" class="chip">Live PDF</button>
+          </div>
+        </section>
+
+        <section class="group">
+          <h2>White-Label Brand Presets</h2>
+          <div id="preset-list" class="preset-list"></div>
+        </section>
+
+        <section class="group">
+          <h2>Quick Controls</h2>
+          <div class="btn-row">
+            <button id="toggle-rtl" type="button" class="chip">Direction: LTR</button>
+            <button id="toggle-sound" type="button" class="chip active">Sound: On</button>
+          </div>
+        </section>
+      </aside>
+
+      <main class="stage-wrap">
+        <div id="stage" class="stage"></div>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

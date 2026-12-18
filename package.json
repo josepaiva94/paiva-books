@@ -5,6 +5,7 @@
   "packageManager": "pnpm@10.33.4",
   "scripts": {
     "build": "pnpm --filter \"./packages/*\" build",
+    "build:examples": "pnpm --filter \"./examples/*\" build",
     "typecheck": "pnpm --filter @paiva-books/core typecheck && pnpm --filter @paiva-books/react typecheck && pnpm --filter @paiva-books/vue typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
