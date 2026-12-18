@@ -5,10 +5,12 @@ export type LightingPreset = 'studio' | 'warm' | 'dramatic' | 'flat';
 
 export interface PaivaBookThemeTokens {
   brandPrimary: string;
+  brandOnPrimary: string;
   brandSecondary: string;
   bgStage: string;
   surface: string;
   surfaceGlass: string;
+  hoverBg: string;
   text: string;
   textMuted: string;
   border: string;

@@ -59,6 +59,9 @@ export interface PaivaBookEvents {
   modeChange: {
     mode: 'single' | 'double';
   };
+  bookmarkChange: {
+    page: number | null;
+  };
   sourceError: {
     error: Error;
     pageIndex?: number;

@@ -34,6 +34,18 @@ export const DEFAULT_LOCALE: PaivaBookLocale = {
   loading: 'Loading book...',
   errorLoadingPage: 'Failed to load page',
   retry: 'Retry',
+  close: 'Close',
+  noTocAvailable: 'No table of contents available.',
+  pageLabel: (page) => `Page ${page}`,
+  dismissBookplate: 'Dismiss bookplate',
+  emptyState: 'No pages to display.',
+  search: 'Search book',
+  searchPlaceholder: 'Search text...',
+  noSearchResults: 'No matching passages found.',
+  searching: 'Searching...',
+  bookmark: 'Bookmark this spread',
+  removeBookmark: 'Remove bookmark',
+  goToPageLabel: (page) => `Go to page ${page}`,
 };
 
 export function mergeLocale(override?: Partial<PaivaBookLocale>): PaivaBookLocale {

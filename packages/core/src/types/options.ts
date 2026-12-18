@@ -1,3 +1,4 @@
+import type { SpreadInfo } from '../engine/BookState';
 import type { PaivaBookBranding } from './branding';
 import type {
   BookViewMode,
@@ -8,7 +9,7 @@ import type {
 import type { PaivaBookLocale } from './locale';
 import type { BookMaterialOptions } from './materials';
 import type { PaivaBookPlugin } from './plugin';
-import type { PageSource } from './source';
+import type { PageRenderResult, PageSource } from './source';
 import type { PaivaBookTheme, ResolvedPaivaBookTheme } from './theme';
 import type { PaivaBookUIController } from './ui';
 
@@ -51,6 +52,7 @@ export interface InteractionOptions {
   dragToFlip?: boolean;
   tapEdgesToFlip?: boolean;
   pinchZoom?: boolean;
+  wheelZoom?: boolean;
   doubleTapZoom?: boolean;
   keyboard?: boolean;
   /** default 1 */
@@ -96,12 +98,14 @@ export interface PaivaBookState {
   soundEnabled: boolean;
   volume: number;
   isFlipping: boolean;
+  bookmarkedPage: number | null;
 }
 
 export interface PaivaBookInstance {
   next(): Promise<void>;
   prev(): Promise<void>;
   goToPage(page: number, options?: { animate?: boolean }): Promise<void>;
+  reload(): Promise<void>;
   setZoom(level: number, origin?: { x: number; y: number }): void;
   resetView(): void;
   setMode(mode: BookViewMode): void;
@@ -109,6 +113,23 @@ export interface PaivaBookInstance {
   setTheme(theme: PaivaBookTheme): void;
   setBranding(branding: Partial<PaivaBookBranding>): void;
   setMaterials(materials: BookMaterialOptions): void;
+  setPhysics(physics: PhysicsOptions): void;
+  setInteraction(interaction: Partial<InteractionOptions>): void;
+  setUI(ui: false | PaivaBookUIController): void;
+  setStageInset(inset: { top?: number; bottom?: number; left?: number; right?: number }): void;
+  setBookmark(page: number | null): void;
+  toggleBookmark(): void;
+  search(query: string): Promise<Array<{ pageIndex: number; snippet: string }>>;
+  renderPagePreview(
+    pageIndex: number,
+    scale?: number,
+    signal?: AbortSignal,
+  ): Promise<PageRenderResult | null>;
+  getZoomLimits(): { minZoom: number; maxZoom: number };
+  getAspectRatio(): number;
+  getSpreadCount(): number;
+  getSpreadInfo(page?: number): SpreadInfo;
+  getSpreadByIndex(spreadIndex: number): SpreadInfo;
   setLocale(messages: Partial<PaivaBookLocale>): void;
   registerPlugin(plugin: PaivaBookPlugin): void;
   unregisterPlugin(name: string): void;

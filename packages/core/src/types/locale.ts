@@ -22,4 +22,16 @@ export interface PaivaBookLocale {
   loading: string;
   errorLoadingPage: string;
   retry: string;
+  close: string;
+  noTocAvailable: string;
+  pageLabel: (page: number) => string;
+  dismissBookplate: string;
+  emptyState: string;
+  search: string;
+  searchPlaceholder: string;
+  noSearchResults: string;
+  searching: string;
+  bookmark: string;
+  removeBookmark: string;
+  goToPageLabel: (page: number) => string;
 }

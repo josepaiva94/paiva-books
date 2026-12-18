@@ -6,6 +6,8 @@ export type BuiltinToolbarItemId =
   | 'brand'
   | 'toc'
   | 'thumbnails'
+  | 'search'
+  | 'bookmark'
   | 'prev'
   | 'page-counter'
   | 'next'
@@ -70,6 +72,16 @@ export interface PaivaBookUIOptions {
     enabled?: boolean;
     position?: 'bottom' | 'start' | 'end';
   };
+  search?: {
+    enabled?: boolean;
+    position?: 'start' | 'end';
+  };
+  bookmark?: {
+    enabled?: boolean;
+  };
+  navigationArrows?: {
+    enabled?: boolean;
+  };
   actions?: {
     onDownload?: (book: PaivaBookInstance) => void;
     onShare?: (book: PaivaBookInstance) => void;
@@ -81,5 +93,6 @@ export interface PaivaBookUIOptions {
 export interface PaivaBookUIController {
   mount(host: HTMLElement, book: PaivaBookInstance): void;
   update?(patch: Partial<PaivaBookUIOptions>): void;
+  handleEscape?(): boolean;
   destroy(): void;
 }
