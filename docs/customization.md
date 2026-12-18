@@ -124,7 +124,7 @@ materials: {
     striationIntensity: 0.45,
   },
   ribbonBookmark: {
-    enabled: true,
+    enabled: true, // styles the silk bookmark ribbon (appears when a page is bookmarked; full ribbon on the bookmarked spread, clickable peeking tail on other spreads/covers)
     color: '#991b1b',
     width: 0.045,
     length: 1.08,
