@@ -731,7 +731,7 @@ export class CoverMesh {
         mat.roughnessMap = null;
       }
       if (!this.hasExplicitNormalMap) {
-        mat.normalScale.setScalar(0.16);
+        mat.normalScale.setScalar(this.lastMaterials?.cover?.normalScale ?? 0.16);
       }
     } else {
       mat.map = side === 'front' ? this.lastFrontMap : this.lastBackMap;

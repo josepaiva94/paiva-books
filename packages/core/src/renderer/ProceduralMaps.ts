@@ -414,20 +414,27 @@ export function createDeskSurfaceTexture(
   ctx.fillStyle = baseColor;
   ctx.fillRect(0, 0, size, size);
 
-  if (surface === 'wood') {
-    // Periodic growth rings and fine pores. Vary the grain along the board
-    // without introducing a hard seam where the desk texture repeats.
+  if (surface === 'wood' || surface === 'slate') {
+    // Keep the large features periodic across both edges of the repeating tile.
     const pixels = ctx.getImageData(0, 0, size, size);
     const tau = Math.PI * 2;
     for (let y = 0; y < size; y++) {
       const v = tau * y / size;
       for (let x = 0; x < size; x++) {
         const u = tau * x / size;
-        const wave = v + 0.052 * Math.sin(u + 3 * v) + 0.016 * Math.sin(2 * u - 5 * v);
-        const ring = 12 * wave + 0.5 * Math.sin(8 * wave + u);
-        const fiber = Math.sin(137 * wave + 2 * Math.sin(3 * u + 8 * wave));
-        const grain = 1 + 0.05 * Math.sin(ring) + 0.035 * Math.cos(3 * ring)
-          + 0.046 * fiber + 0.12 * (hash2d(x, y) - 0.5) + 0.065 * Math.cos(4 * v + Math.sin(u));
+        const noise = hash2d(x, y) - 0.5;
+        let grain: number;
+        if (surface === 'slate') {
+          // Shallow mineral layers and fine grit in honed stone.
+          const layer = u + 3 * v + 0.5 * Math.sin(2 * u - v) + 0.12 * Math.sin(5 * u + 7 * v);
+          grain = 1 + 0.022 * Math.sin(layer) + 0.012 * Math.sin(7 * layer + u) + 0.14 * noise;
+        } else {
+          const wave = v + 0.052 * Math.sin(u + 3 * v) + 0.016 * Math.sin(2 * u - 5 * v);
+          const ring = 12 * wave + 0.5 * Math.sin(8 * wave + u);
+          const fiber = Math.sin(137 * wave + 2 * Math.sin(3 * u + 8 * wave));
+          grain = 1 + 0.05 * Math.sin(ring) + 0.035 * Math.cos(3 * ring)
+            + 0.046 * fiber + 0.12 * noise + 0.065 * Math.cos(4 * v + Math.sin(u));
+        }
         const offset = (y * size + x) * 4;
         for (let channel = offset; channel < offset + 3; channel++) {
           pixels.data[channel] = pixels.data[channel]! * grain;
@@ -435,16 +442,6 @@ export function createDeskSurfaceTexture(
       }
     }
     ctx.putImageData(pixels, 0, 0);
-  } else if (surface === 'slate') {
-    for (let i = 0; i < 750; i++) {
-      const x = hash2d(i, 1) * size;
-      const y = hash2d(i, 2) * size;
-      const r = 3 + hash2d(i, 3) * 18;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.065)';
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
   } else {
     ctx.strokeStyle = 'rgba(0,0,0,0.05)';
     for (let i = 0; i < size; i += 4) {

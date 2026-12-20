@@ -8,7 +8,7 @@ import { CoverMesh } from '../src/renderer/CoverMesh';
 import { evaluatePageCurl } from '../src/renderer/curlMath';
 import { LightingRig } from '../src/renderer/LightingRig';
 import { PageStackMesh } from '../src/renderer/PageStackMesh';
-import { createCoverFinishTextures } from '../src/renderer/ProceduralMaps';
+import { createCoverFinishTextures, createDeskSurfaceTexture } from '../src/renderer/ProceduralMaps';
 import { RibbonMesh } from '../src/renderer/RibbonMesh';
 import type { PageCurlUniforms } from '../src/renderer/shaders/pageCurl.glsl';
 import type { TurningSheetPool } from '../src/renderer/TurningSheet';
@@ -716,6 +716,51 @@ describe('CoverMesh & BookRig kinematics', () => {
       expect(finish.specularIntensity).toBeLessThanOrEqual(0.5);
       finish.dispose();
     }
+  });
+
+  it('keeps the slate grain subtle and preserves the desk tint and opacity', () => {
+    const data = new Uint8ClampedArray(512 * 512 * 4);
+    for (let i = 0; i < data.length; i += 4) data.set([80, 100, 120, 255], i);
+    const ctx = {
+      fillRect: vi.fn(),
+      getImageData: () => ({ data }),
+      putImageData: vi.fn(),
+    };
+    const spy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(() => ctx as unknown as CanvasRenderingContext2D);
+    try {
+      const desk = createDeskSurfaceTexture('slate', '#506478')!;
+      expect(ctx).toHaveProperty('fillStyle', '#506478');
+      expect(ctx.putImageData).toHaveBeenCalledOnce();
+      expect(desk.wrapS).toBe(THREE.RepeatWrapping);
+      expect(desk.wrapT).toBe(THREE.RepeatWrapping);
+      const tones = new Set<number>();
+      for (let i = 0; i < data.length; i += 4) {
+        tones.add(data[i + 1]!);
+        if (data[i + 3] !== 255 || data[i]! >= data[i + 1]! || data[i + 1]! >= data[i + 2]!) {
+          throw new Error('Stone grain must preserve the tint and alpha channel');
+        }
+      }
+      expect(tones.size).toBeGreaterThan(10);
+      expect(Math.min(...tones)).toBeGreaterThanOrEqual(89);
+      expect(Math.max(...tones)).toBeLessThanOrEqual(111);
+      desk.dispose();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it.each([0, 0.38])('retains a custom linen weave strength of %s under printed artwork', normalScale => {
+    const cover = new CoverMesh(pageWidth, pageHeight, { cover: { finish: 'linen', normalScale } });
+    const artwork = new THREE.Texture();
+    const front = cover.group.getObjectByName('frontBoard') as THREE.Mesh;
+    const mat = (front.material as THREE.MeshPhysicalMaterial[])[3]!;
+    cover.setCoverArtworkTexture('front', artwork);
+    expect(mat.normalScale.toArray()).toEqual([normalScale, normalScale]);
+    cover.setCoverArtworkTexture('front', null);
+    expect(mat.normalScale.toArray()).toEqual([normalScale, normalScale]);
+    artwork.dispose();
+    cover.dispose();
   });
 
   it('softens procedural cover maps for dynamic artwork while preserving user-explicit maps', () => {

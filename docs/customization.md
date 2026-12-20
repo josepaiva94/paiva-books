@@ -80,6 +80,8 @@ Import `@paiva-books/core/theme.css` once in your app. All styles live inside `@
   - `{ type: 'desk', surface: 'wood' | 'slate' | 'linen' | 'custom', texture?, tint? }`
   - `{ type: 'envMap', url: '/studio.jpg', backgroundBlurriness: 0.25 }`
 
+The slate desk adds fine stone grain to the selected tint. Its mineral layers repeat continuously across the surface.
+
 Switch themes at runtime without recreating the WebGL context:
 ```ts
 book.setTheme({ preset: 'sepia', lighting: 'warm' });
@@ -88,6 +90,8 @@ book.setTheme({ preset: 'sepia', lighting: 'warm' });
 ---
 
 ## 3. Physical Book Materials (`materials`)
+
+For printed covers, `cover.normalScale` controls how strongly the weave of linen or the grain of leather shows through the artwork. Procedural finishes soften to `0.16` on page artwork by default. Set it to `0` for a smooth print.
 
 ```ts
 materials: {
