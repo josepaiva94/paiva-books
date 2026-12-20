@@ -135,7 +135,7 @@ const source = createImageSource({
 
 ## Publishing
 
-See the [release guide](./RELEASING.md) to deploy the documentation with GitHub Pages and publish the three packages to npm. Run `pnpm pack:release` to build verified archives locally.
+Push a version tag matching all three package manifests to run the [Release workflow](./.github/workflows/release.yml). It checks the packages, publishes to npm with trusted publishing and creates a GitHub Release. See the [release guide](./RELEASING.md) for a rehearsal, prereleases and recovery.
 
 ---
 
@@ -150,8 +150,10 @@ pnpm docs:dev      # Start the documentation server with a built demo.
 pnpm docs:build    # Generate and check the static site.
 pnpm docs:preview  # Serve the production documentation locally.
 pnpm test
+pnpm test:release  # Test version checks, release notes and partial retries.
 pnpm test:bundles
 pnpm test:browser  # Open the printed local URL in each browser, then stop with Ctrl+C.
+pnpm test:browser:ci  # Run the fixture in installed Playwright browsers.
 
 # Run interactive white-label showcase demos:
 pnpm --filter @paiva-books/example-vanilla dev

@@ -1,0 +1,152 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch: # Checks and downloadable artifacts only.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    if: github.repository == 'josepaiva94/paiva-books' && !github.event.deleted && !github.event.forced
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      channel: ${{ steps.plan.outputs.channel }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - name: Validate release version and write notes
+        id: plan
+        run: node scripts/release/prepare.mjs
+      - run: pnpm test:release
+      - name: Type-check the clean workspace
+        run: |
+          pnpm typecheck
+          for package in core react vue; do
+            test ! -d "packages/$package/dist"
+          done
+      - run: pnpm pack:release
+      - run: pnpm test
+      - run: pnpm build:examples
+      - run: pnpm test:bundles
+      - run: pnpm docs:build
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm test:browser:ci
+      - name: Checksum the tested archives
+        working-directory: dist/npm
+        run: sha256sum paiva-books-*.tgz > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: release-${{ steps.plan.outputs.version }}-${{ github.run_attempt }}
+          path: dist/npm/
+          if-no-files-found: error
+
+  smoke:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/release
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.checks.outputs.artifact }}
+          merge-multiple: true
+          path: dist/npm
+      - run: cd dist/npm && sha256sum -c SHA256SUMS
+      - name: Preview npm publishes and test a clean consumer
+        env:
+          VERSION: ${{ needs.checks.outputs.version }}
+          CHANNEL: ${{ needs.checks.outputs.channel }}
+        run: node scripts/release/smoke.mjs "$VERSION" "$CHANNEL"
+
+  publish:
+    needs: [checks, smoke]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    environment: npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/release
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.checks.outputs.artifact }}
+          merge-multiple: true
+          path: dist/npm
+      - run: cd dist/npm && sha256sum -c SHA256SUMS
+      - name: Check the pushed tag still identifies the tested commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+      - name: Publish core, React and Vue using npm OIDC
+        env:
+          VERSION: ${{ needs.checks.outputs.version }}
+          CHANNEL: ${{ needs.checks.outputs.channel }}
+        run: node scripts/release/publish.mjs "$VERSION" "$CHANNEL"
+
+  github-release:
+    needs: [checks, publish]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.checks.outputs.artifact }}
+          merge-multiple: true
+          path: dist/npm
+      - name: Publish release notes, npm archives and checksums
+        working-directory: dist/npm
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ needs.checks.outputs.channel }}
+        run: |
+          sha256sum -c SHA256SUMS
+          tag="$GITHUB_REF_NAME"
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          if gh release view "$tag" --json isDraft --jq '.isDraft' > draft; then
+            test "$(cat draft)" = false || { echo "An unfinished draft exists for $tag. Inspect it before retrying."; exit 1; }
+            echo "Release $tag is already public."
+            exit 0
+          fi
+          flags=(--latest)
+          if [[ "$CHANNEL" == next ]]; then flags=(--prerelease --latest=false); fi
+          gh release create "$tag" --verify-tag --title "PaivaBooks $tag" \
+            --notes-file notes.md "${flags[@]}" paiva-books-*.tgz SHA256SUMS
