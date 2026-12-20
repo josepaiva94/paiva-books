@@ -210,6 +210,26 @@ describe('PaivaBook engine lifecycle', () => {
     expect(host.querySelector('canvas')).toBeNull();
   });
 
+  it('enables text after a renderer import fails and no 2D surface is available', async () => {
+    vi.doMock('../src/renderer/webgl', () => { throw new Error('Chunk unavailable'); });
+    const host = document.createElement('div');
+    const source = createMockSource();
+    source.getPageText = async () => ({ blocks: [{ text: 'Read offline' }] });
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(type => type === 'webgl2' ? {} as WebGL2RenderingContext : null);
+    const book = new PaivaBook(host, { source });
+    try {
+      await vi.waitFor(() => expect(host.querySelector('[data-pb-reflow]')?.textContent).toContain('Read offline'));
+      expect(host.querySelector('canvas')?.getAttribute('aria-hidden')).toBe('true');
+      book.setTextView(false);
+      expect(book.getState().textView).toBe(true);
+    } finally {
+      book.destroy();
+      context.mockRestore();
+      vi.doUnmock('../src/renderer/webgl');
+    }
+  });
+
   it('draws the current spread in reading order with Canvas2D when WebGL2 is unavailable', async () => {
     const host = document.createElement('div');
     Object.defineProperty(host, 'clientWidth', { value: 1024 });

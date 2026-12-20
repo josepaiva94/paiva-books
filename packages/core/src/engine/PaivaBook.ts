@@ -206,20 +206,14 @@ export class PaivaBook implements PaivaBookInstance {
         },
       });
 
-      const needsText = this.sceneManager.canvas.dataset.pbRenderer === 'text' &&
-        (options.source.getPageText || !options.source.getInteractiveOverlay);
       this.restingOverlayManager = new RestingOverlayManager(
         this.container,
         (targetPage) => {
           void this.goToPage(targetPage, { animate: true });
         },
         this.locale,
-        needsText ? 'required' : options.source.getPageText ? 'optional' : undefined,
       );
-      if (needsText) {
-        this.sceneManager.canvas.setAttribute('aria-hidden', 'true');
-        this.state.textView = true;
-      }
+      if (options.source.getPageText) this.restingOverlayManager.enableText(false);
 
       this.gestureController = new GestureController({
         canvas: this.sceneManager.canvas,
@@ -372,6 +366,16 @@ export class PaivaBook implements PaivaBookInstance {
     try {
       await Promise.all([this.options.source.init?.(), this.sceneManager?.ready]);
       if (this.destroyed || token !== this.initToken) return;
+
+      // A failed renderer import can leave the canvas locked to WebGL without a 2D surface.
+      const source = this.options.source;
+      const canvas = this.sceneManager?.canvas;
+      if (canvas?.dataset.pbRenderer === 'text' && (source.getPageText || !source.getInteractiveOverlay)) {
+        canvas.setAttribute('aria-hidden', 'true');
+        this.restingOverlayManager?.enableText(true);
+        this.state.textView = true;
+        if (this.currentUI) this.currentUI.update?.({});
+      }
 
       const pageCount = Math.max(0, await this.options.source.getPageCount());
       if (this.destroyed || token !== this.initToken) return;
@@ -844,7 +848,7 @@ export class PaivaBook implements PaivaBookInstance {
     overlays.setTextView(enabled);
     this.state = { ...this.state, textView: enabled };
     if (!enabled) void this.preloadSpreadWindow(this.stateModel.getSpreadInfo().spreadIndex);
-    this.currentUI && this.currentUI.update?.({});
+    if (this.currentUI) this.currentUI.update?.({});
     this.sceneManager?.requestRender();
   }
 

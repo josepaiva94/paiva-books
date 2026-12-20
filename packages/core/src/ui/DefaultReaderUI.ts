@@ -1594,6 +1594,10 @@ export class DefaultReaderUI implements PaivaBookUIController {
     const totalSpreads = this.book.getSpreadCount();
     const currentSpread = this.book.getSpreadInfo();
 
+    if (this.textBtn && this.host?.querySelector('[data-pb-renderer="text"]')) {
+      this.textBtn.remove();
+      this.textBtn = null;
+    }
     this.textBtn?.setAttribute('aria-pressed', String(!!state.textView));
     if (this.pageInput) {
       this.pageInput.max = String(Math.max(1, state.pageCount));

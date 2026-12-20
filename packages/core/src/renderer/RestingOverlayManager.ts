@@ -30,7 +30,7 @@ const OVERLAY_INTERACTION_CSS = `
 `.trim();
 
 export class RestingOverlayManager {
-  readonly text: PageTextLayer | null;
+  text: PageTextLayer | null = null;
   private readonly container: HTMLElement;
   private readonly layer: HTMLDivElement;
   private readonly leftHost: HTMLDivElement;
@@ -60,7 +60,6 @@ export class RestingOverlayManager {
     container: HTMLElement,
     onNavigatePage: (pageIndex: number) => void,
     locale: PaivaBookLocale = DEFAULT_LOCALE,
-    textMode?: 'optional' | 'required',
   ) {
     this.container = container;
     this.onNavigatePage = onNavigatePage;
@@ -80,8 +79,13 @@ export class RestingOverlayManager {
     this.rightHost = this.createSideHost('right');
     this.layer.append(this.leftHost, this.rightHost);
     this.container.appendChild(this.layer);
-    this.text = textMode ? new PageTextLayer(container, locale, onNavigatePage, textMode === 'required') : null;
-    this.layer.hidden = !!this.text?.visible;
+  }
+
+  enableText(required: boolean): void {
+    if (this.text?.required === required) return;
+    this.text?.dispose();
+    this.text = new PageTextLayer(this.container, this.locale, this.onNavigatePage, required);
+    this.layer.hidden = required;
   }
 
   setTextView(enabled: boolean): void {
