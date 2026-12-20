@@ -324,6 +324,71 @@ describe('PdfPageSource validation', () => {
     }
   });
 
+  it('reads tagged pages in semantic order with links disabled and bounds the text cache', async () => {
+    const marked = (id: string, str: string) => [
+      { type: 'beginMarkedContentProps', id }, { str }, { type: 'endMarkedContent' },
+    ];
+    const page = {
+      getViewport: () => ({ width: 10, height: 20 }),
+      getTextContent: vi.fn(async () => ({
+        lang: 'pt', items: [...marked('p', 'Texto'), ...marked('h', 'Título')],
+      })),
+      getStructTree: vi.fn(async () => ({ role: 'Root', children: [
+        { role: 'H2', children: [{ type: 'content', id: 'h' }] },
+        { role: 'P', children: [{ type: 'content', id: 'p' }] },
+        { role: 'Figure', alt: 'Árvore', children: [] },
+      ] })),
+    };
+    const getPage = vi.fn(async (_number: number) => page);
+    const doc = { numPages: 120, getPage, destroy: vi.fn() };
+    const getDocument = () => ({ promise: Promise.resolve(doc) });
+    vi.doMock('pdfjs-dist', () => ({ GlobalWorkerOptions: {}, getDocument }));
+    const pdf = createPdfSource({ src: '/sample.pdf', workerSrc: '/worker.mjs', enableLinks: false });
+    try {
+      expect(await pdf.getInteractiveOverlay?.(0)).toBeNull();
+      const [a, b] = await Promise.all([pdf.getPageText!(0), pdf.getPageText!(0)]);
+      expect(a).toEqual({ lang: 'pt', blocks: [
+        { text: 'Título', headingLevel: 2 }, { text: 'Texto' }, { text: 'Árvore' },
+      ] });
+      expect(a).toBe(b);
+      expect(page.getTextContent).toHaveBeenCalledOnce();
+      expect(page.getTextContent).toHaveBeenCalledWith({ includeMarkedContent: true });
+      for (const index of [1, 2, 3, 119]) await pdf.getPageText!(index);
+      expect(getPage).toHaveBeenLastCalledWith(120);
+      page.getStructTree.mockRejectedValueOnce(new Error('untagged'));
+      expect((await pdf.getPageText!(0)).blocks).toEqual([{ text: 'TextoTítulo' }]);
+      expect(page.getTextContent).toHaveBeenCalledTimes(6);
+      expect((await pdf.getPageText!(120)).blocks).toEqual([]);
+    } finally {
+      await pdf.dispose();
+      vi.doUnmock('pdfjs-dist');
+    }
+  });
+
+  it('retains untagged lines and exposes named link annotations alongside text', async () => {
+    const page = {
+      getViewport: () => ({ width: 10, height: 20, convertToViewportRectangle: () => [0, 0, 5, 2] }),
+      getTextContent: async () => ({ items: [{ str: 'One', hasEOL: true }, { str: 'Two' }] }),
+      getStructTree: async () => ({ role: 'Root', children: [] }),
+      getAnnotations: async () => [
+        { subtype: 'Link', rect: [0, 0, 5, 2], contentsObj: { str: 'Go to index' }, dest: [1] },
+        { subtype: 'Link', rect: [0, 0, 5, 2], titleObj: { str: 'Publisher' }, url: 'https://example.org/' },
+      ],
+    };
+    const doc = { numPages: 2, getPage: async () => page, destroy: vi.fn() };
+    const getDocument = () => ({ promise: Promise.resolve(doc) });
+    vi.doMock('pdfjs-dist', () => ({ GlobalWorkerOptions: {}, getDocument }));
+    const pdf = createPdfSource({ src: '/sample.pdf', workerSrc: '/worker.mjs' });
+    try {
+      expect((await pdf.getPageText!(0)).blocks).toEqual([{ text: 'One' }, { text: 'Two' }]);
+      expect((await pdf.getInteractiveOverlay!(0))?.links?.map(link => link.title))
+        .toEqual(['Go to index', 'Publisher']);
+    } finally {
+      await pdf.dispose();
+      vi.doUnmock('pdfjs-dist');
+    }
+  });
+
   it('requires explicit workerSrc and validates inputs', () => {
     expect(() =>
       createPdfSource({ src: '/doc.pdf', workerSrc: '' }),

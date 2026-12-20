@@ -47,6 +47,12 @@ export interface PageInteractiveOverlay {
   mount?: (host: HTMLElement) => void | (() => void);
 }
 
+/** Semantic content in reading order. Values are plain text, never markup. */
+export interface PageText {
+  lang?: string;
+  blocks: Array<{ text: string; headingLevel?: number }>;
+}
+
 export interface PageSource {
   readonly id?: string;
   /** Optional one-time async initialization (e.g. loading PDF document manifest) */
@@ -56,6 +62,8 @@ export interface PageSource {
   getPageAspectRatio(index: number): Promise<number> | number;
   /** Accessible description of a rendered page, in logical reading order. */
   getPageAlt?(index: number): string | undefined;
+  /** Accessible content for a visible page, independent of rasterization and links. */
+  getPageText?(index: number): Promise<PageText>;
   renderPage(index: number, options: PageRenderOptions): Promise<PageRenderResult>;
   getOutline?(): Promise<OutlineItem[]>;
   getInteractiveOverlay?(index: number): Promise<PageInteractiveOverlay | null>;

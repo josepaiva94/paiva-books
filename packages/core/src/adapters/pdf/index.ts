@@ -1,2 +1,2 @@
 export { PdfPageSource, createPdfSource } from './PdfPageSource';
-export type { PageSource, PdfSourceOptions } from '../../types/source';
+export type { PageSource, PageText, PdfSourceOptions } from '../../types/source';

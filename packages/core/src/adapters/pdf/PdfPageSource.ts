@@ -6,8 +6,11 @@ import type {
   PageRenderOptions,
   PageRenderResult,
   PageSource,
+  PageText,
   PdfSourceOptions,
 } from '../../types/source';
+
+import { extractPageText } from './pageText';
 
 type PdfOutlineNode = Awaited<ReturnType<PDFDocumentProxy['getOutline']>>[number];
 
@@ -18,6 +21,7 @@ export class PdfPageSource implements PageSource {
   private pdfDoc: PDFDocumentProxy | null = null;
   private loadingTask: PDFDocumentLoadingTask | null = null;
   private initPromise: Promise<void> | null = null;
+  private readonly pageText = new Map<number, Promise<PageText>>();
   private readonly aspectRatios = new Map<number, number>();
   private readonly activeTasks = new Set<RenderTask>();
   private disposed = false;
@@ -50,7 +54,7 @@ export class PdfPageSource implements PageSource {
       const isBinary = src instanceof ArrayBuffer || ArrayBuffer.isView(src);
       const loadingTask = getDocument({
         ...(isBinary
-          ? { data: src instanceof Uint8Array ? src.slice() : new Uint8Array(src) }
+          ? { data: src instanceof Uint8Array ? src.slice() : new Uint8Array(src.slice(0)) }
           : { url: src instanceof URL ? src.toString() : src }),
         cMapUrl: this.options.cMapUrl,
         cMapPacked: this.options.cMapUrl ? true : undefined,
@@ -223,6 +227,24 @@ export class PdfPageSource implements PageSource {
     return convertNodes(rawOutline);
   }
 
+  async getPageText(index: number): Promise<PageText> {
+    await this.init();
+    const doc = this.pdfDoc;
+    if (!doc || index < 0 || index >= doc.numPages) return { blocks: [] };
+    const cached = this.pageText.get(index);
+    if (cached) return cached;
+    const pending = doc.getPage(index + 1).then(extractPageText);
+    this.pageText.set(index, pending);
+    // Keep at most two spreads, including in-flight requests.
+    if (this.pageText.size > 4) this.pageText.delete(this.pageText.keys().next().value!);
+    try {
+      return await pending;
+    } catch (error) {
+      if (this.pageText.get(index) === pending) this.pageText.delete(index);
+      throw error;
+    }
+  }
+
   async getInteractiveOverlay(index: number): Promise<PageInteractiveOverlay | null> {
     if (this.options.enableLinks === false) return null;
     await this.init();
@@ -252,17 +274,19 @@ export class PdfPageSource implements PageSource {
         Math.min(1, (maxY - minY) / vh),
       ];
 
-      if (ann.url || ann.unsafeUrl) {
+      const title = ann.contentsObj?.str?.trim() || ann.titleObj?.str?.trim() || undefined;
+      if (ann.url) {
         links.push({
           rect: normRect,
-          href: String(ann.url ?? ann.unsafeUrl),
-          title: ann.title ? String(ann.title) : undefined,
+          href: String(ann.url),
+          title,
         });
       } else if (ann.dest) {
         const targetPage = await this.resolveDestToPageIndex(ann.dest);
         links.push({
           rect: normRect,
           targetPage,
+          title,
         });
       }
     }
@@ -336,6 +360,7 @@ export class PdfPageSource implements PageSource {
     }
     this.activeTasks.clear();
     this.aspectRatios.clear();
+    this.pageText.clear();
 
     const active = this.loadingTask ?? this.pdfDoc;
     this.loadingTask = null;

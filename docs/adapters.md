@@ -26,6 +26,12 @@ const source = createPdfSource({
 const book = new PaivaBook(container, { source });
 ```
 
+### Accessible PDF content
+
+`await source.getPageText?.(index)` returns a language (when present) and plain text blocks with optional heading levels. PDF.js supplies the marked content and document structure. The adapter follows tagged order, including H1 through H6 and figure descriptions, for fully mapped pages. If the structure is missing or incomplete, it preserves the PDF's text stream in line order. Links use annotation descriptions and resolved destinations. Disabling links leaves text available.
+
+The adapter shares concurrent reads and keeps at most four pages of text per document. Extraction requires a text layer or author-provided descriptions. Scans may need OCR, and complex layouts, tables and forms may need a separate accessible edition. A PDF with no extractable text returns an empty list of blocks.
+
 ### Features
 - **Progressive resolution:** Neighbor spreads rasterize at `scale <= 0.65` (`preview`); resting spreads and zoomed views render up to `maxRenderDimension`.
 - **Cancellation:** Aborting an off-window page cancels the underlying PDF.js `RenderTask` immediately and calls `page.cleanup()`.
