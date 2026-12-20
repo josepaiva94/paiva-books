@@ -2,11 +2,35 @@
 
 Pushing a version tag starts the [Release workflow](./.github/workflows/release.yml). It publishes the three MIT-licensed npm packages and creates a GitHub Release. A push to `main` only publishes the [documentation](https://books.jcpaiva.dev/).
 
-## Ship a version
+## Release all three packages
 
-1. Set the same unused version in the [core](./packages/core/package.json), [React](./packages/react/package.json) and [Vue](./packages/vue/package.json) manifests. Keep the wrappers’ `workspace:*` dependencies. Packing replaces them with the exact core version.
-2. Review the changes, demo asset rights and links. Commit the version changes with the release and push the reviewed commit to GitHub. You can run **Actions → Release → Run workflow** on the branch first. This rehearsal runs the checks and provides the archives and notes as an artifact. It has no publishing permissions.
-3. Tag that commit and push the tag. Run these commands from the repository root with the release commit checked out.
+Review the changes, demo asset rights and links. Start at the repository root with dependencies installed, a clean `main` branch and your reviewed changes already on GitHub. Run **one** command. Each command pushes to GitHub and starts a public release.
+
+| Command | Use for | Example starting at 0.1.1 |
+| --- | --- | --- |
+| `pnpm release patch` | Bug fixes | `0.1.2` |
+| `pnpm release minor` | New features | `0.2.0` |
+| `pnpm release major` | Breaking changes | `1.0.0` |
+
+Use `pnpm release patch --dry-run` for an offline preview. It reads the local manifests and prints the plan. It skips remote checks, builds and all writes.
+
+To include highlights or migration instructions in the generated release notes, supply Markdown with `--notes`. Preview the wording first, then omit `--dry-run` to publish.
+
+```sh
+pnpm release minor --dry-run --notes "Describe the new features and any migration steps here."
+```
+
+The command reads the remote tracked by `main`, so both `origin` and this checkout’s `josepaiva94/paiva-books` work. Check that the upstream points to the official repository and uses the same URL for fetching and pushing. The command checks that local and remote `main` match, all three versions agree, the tag is available locally and remotely, and each npm package can advance to the requested version.
+
+It updates only the version fields in [core](./packages/core/package.json), [React](./packages/react/package.json) and [Vue](./packages/vue/package.json). Packing replaces the wrappers’ `workspace:*` dependencies with the exact core version. The command runs `pnpm test:release`, `pnpm typecheck`, `pnpm pack:release` and `pnpm test`, then creates one commit and an annotated tag. Git pushes both atomically.
+
+The command finishes after the push. Follow the [Release workflow](https://github.com/josepaiva94/paiva-books/actions/workflows/release.yml) through publication before starting another release. The workflow adds up to 30 commit summaries since the previous version, a full comparison link, documentation and versioned install commands.
+
+## Rehearsals and manual tags
+
+Use **Actions → Release → Run workflow** on a branch for a hosted rehearsal. This runs the checks and provides the archives and notes as an artifact. It has no publishing permissions.
+
+For a prerelease, set the same unused version such as `0.2.0-rc.1` in the three manifests. Keep the wrappers’ `workspace:*` dependencies. Run the [local checks](#verify-locally), commit and push the reviewed changes, then tag that commit. Use the remote name from `git remote` if yours differs.
 
 ```sh
 version=$(node -p "require('./packages/core/package.json').version")
@@ -14,14 +38,14 @@ git tag -a "v$version" -m "PaivaBooks v$version"
 git push josepaiva94/paiva-books "refs/tags/v$version"
 ```
 
-The example uses this checkout’s remote. Use your remote name from `git remote` if it differs. Add a second `-m` to the tag command for highlights or migration instructions. The workflow includes that body, up to 30 commit summaries since the previous version, a full comparison link, documentation and versioned install commands.
+Add a second `-m` to the tag command for highlights or migration instructions.
 
 | Example tag | npm channel | GitHub Release |
 | --- | --- | --- |
 | `v0.2.0` | `latest` | Latest |
 | `v0.2.0-rc.1` | `next` | Prerelease |
 
-Push one tag at a time and follow [the run](https://github.com/josepaiva94/paiva-books/actions/workflows/release.yml). The workflow rejects mismatched manifests, invalid SemVer, build metadata and versions older than the target channel. Tag deletions and forced updates do not release anything.
+Push one tag at a time. The workflow rejects mismatched manifests, invalid SemVer, build metadata and versions older than the target channel. Tag deletions and forced updates do not release anything.
 
 ## What runs
 
@@ -47,6 +71,26 @@ The [GitHub environment](https://github.com/josepaiva94/paiva-books/settings/env
 No npm token or sign-in step is needed in CI. Keep all three settings in sync if you rename the workflow, environment or repository. A manual rehearsal cannot prove the live OIDC exchange.
 
 ## Recover a partial release
+
+If a local check fails, the command restores the version edits it made and preserves concurrent edits. Inspect `git status` before retrying.
+
+If Git rejects the push, the commit and tag remain local. Check the [workflow history](https://github.com/josepaiva94/paiva-books/actions/workflows/release.yml) and remote refs before retrying. If the remote still points to the original commit, the tag is absent there and your local `main` still points to the intended release commit, retry the same push without bumping again.
+
+```sh
+remote=$(git config branch.main.remote)
+version=$(node -p "require('./packages/core/package.json').version")
+tag="v$version"
+git ls-remote --refs "$remote" refs/heads/main "refs/tags/$tag"
+git show --stat "$tag"
+```
+
+After confirming those conditions, run the push in the same shell.
+
+```sh
+git push --atomic --no-follow-tags "$remote" refs/heads/main "refs/tags/$tag"
+```
+
+If the tag already exists remotely, check its commit and release run. Never overwrite an existing release tag.
 
 Use **Re-run failed jobs** on the original tag run. The workflow reuses the tested artifact and skips a package only if its version and integrity match. It waits up to ten minutes per package for registry propagation. If the registry is still catching up, retry the same run later.
 

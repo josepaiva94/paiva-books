@@ -135,7 +135,9 @@ const source = createImageSource({
 
 ## Publishing
 
-Push a version tag matching all three package manifests to run the [Release workflow](./.github/workflows/release.yml). It checks the packages, publishes to npm with trusted publishing and creates a GitHub Release. See the [release guide](./RELEASING.md) for a rehearsal, prereleases and recovery.
+From a clean, synchronized `main`, run `pnpm release patch`, `pnpm release minor` or `pnpm release major`. Preview the next version with `pnpm release patch --dry-run`.
+
+The command updates all three packages, runs local checks and pushes the release commit and tag together. The [Release workflow](./.github/workflows/release.yml) checks the tagged commit, publishes to npm using trusted publishing and creates the GitHub Release. See the [release guide](./RELEASING.md) for release notes, prereleases and recovery.
 
 ---
 
@@ -150,7 +152,7 @@ pnpm docs:dev      # Start the documentation server with a built demo.
 pnpm docs:build    # Generate and check the static site.
 pnpm docs:preview  # Serve the production documentation locally.
 pnpm test
-pnpm test:release  # Test version checks, release notes and partial retries.
+pnpm test:release  # Test version bumps, Git pushes, release notes and partial retries.
 pnpm test:bundles
 pnpm test:browser  # Open the printed local URL in each browser, then stop with Ctrl+C.
 pnpm test:browser:ci  # Run the fixture in installed Playwright browsers.
