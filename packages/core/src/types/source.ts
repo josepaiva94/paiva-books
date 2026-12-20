@@ -50,7 +50,7 @@ export interface PageInteractiveOverlay {
 /** Semantic content in reading order. Values are plain text, never markup. */
 export interface PageText {
   lang?: string;
-  blocks: Array<{ text: string; headingLevel?: number }>;
+  blocks: Array<{ text: string; headingLevel?: number; figure?: boolean }>;
 }
 
 export interface PageSource {

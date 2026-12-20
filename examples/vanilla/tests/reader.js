@@ -137,6 +137,10 @@ async function run() {
   query('#src-html').click();
   query('#src-pdf').click();
   await until(() => query('article')?.textContent.includes('The Courtyard'), 'PDF cover text');
+  assert(query('article h1')?.textContent === 'The Courtyard', 'PDF heading structure');
+  assert(query('article')?.lang === 'en-US', 'PDF language');
+  assert(query('article [role="img"]')?.getAttribute('aria-label')?.includes('3 arches'), 'PDF figure description');
+  assert(!query('article')?.textContent.includes('PDF EDITION'), 'Running header read twice');
   tool('More controls').click();
   await until(() => tool('Text view')?.offsetWidth, 'Text view control');
   const rect = query('.pb-tools').getBoundingClientRect();
@@ -145,6 +149,7 @@ async function run() {
   tool('Text view').click();
   tool('Next page').click();
   await until(() => query('[data-pb-reflow]')?.textContent.includes('fountain'), 'Page two reflow');
+  assert(query('article h2')?.textContent === 'The Gate', 'Chapter heading');
   resize(844, 390);
   await until(() => query('[data-pb-reflow]')?.offsetWidth === 844, 'Landscape resize');
   tool('More controls').click();

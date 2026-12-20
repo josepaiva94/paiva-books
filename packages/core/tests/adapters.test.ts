@@ -331,7 +331,10 @@ describe('PdfPageSource validation', () => {
     const page = {
       getViewport: () => ({ width: 10, height: 20 }),
       getTextContent: vi.fn(async () => ({
-        lang: 'pt', items: [...marked('p', 'Texto'), ...marked('h', 'Título')],
+        lang: 'pt', items: [
+          { type: 'beginMarkedContent', tag: 'Artifact' }, { str: 'Folio', hasEOL: true },
+          { type: 'endMarkedContent' }, ...marked('p', 'Texto'), ...marked('h', 'Título'),
+        ],
       })),
       getStructTree: vi.fn(async () => ({ role: 'Root', children: [
         { role: 'H2', children: [{ type: 'content', id: 'h' }] },
@@ -348,7 +351,7 @@ describe('PdfPageSource validation', () => {
       expect(await pdf.getInteractiveOverlay?.(0)).toBeNull();
       const [a, b] = await Promise.all([pdf.getPageText!(0), pdf.getPageText!(0)]);
       expect(a).toEqual({ lang: 'pt', blocks: [
-        { text: 'Título', headingLevel: 2 }, { text: 'Texto' }, { text: 'Árvore' },
+        { text: 'Título', headingLevel: 2 }, { text: 'Texto' }, { text: 'Árvore', figure: true },
       ] });
       expect(a).toBe(b);
       expect(page.getTextContent).toHaveBeenCalledOnce();
@@ -356,7 +359,7 @@ describe('PdfPageSource validation', () => {
       for (const index of [1, 2, 3, 119]) await pdf.getPageText!(index);
       expect(getPage).toHaveBeenLastCalledWith(120);
       page.getStructTree.mockRejectedValueOnce(new Error('untagged'));
-      expect((await pdf.getPageText!(0)).blocks).toEqual([{ text: 'TextoTítulo' }]);
+      expect((await pdf.getPageText!(0)).blocks).toEqual([{ text: 'Folio' }, { text: 'TextoTítulo' }]);
       expect(page.getTextContent).toHaveBeenCalledTimes(6);
       expect((await pdf.getPageText!(120)).blocks).toEqual([]);
     } finally {

@@ -10,18 +10,26 @@ export async function extractPageText(page: PDFPageProxy): Promise<PageText> {
   ]);
 
   const runs = new Map<string, string>();
-  const parents: Array<string | undefined> = [];
+  const parents: Array<{ id?: string; artifact: boolean }> = [];
   let plain = '';
   let untagged = false;
   for (const item of content.items) {
     if (!('str' in item)) {
       if (item.type === 'endMarkedContent') parents.pop();
-      else parents.push(item.id ?? parents.at(-1));
+      else {
+        const parent = parents.at(-1);
+        parents.push({
+          id: item.id ?? parent?.id,
+          artifact: !!parent?.artifact || ('tag' in item && item.tag === 'Artifact'),
+        });
+      }
       continue;
     }
+    // Running heads and folios marked as artifacts are separate from authored body text.
+    if (structure && parents.at(-1)?.artifact) continue;
     const value = item.str + (item.hasEOL ? '\n' : '');
     plain += value;
-    const id = parents.at(-1);
+    const id = parents.at(-1)?.id;
     if (id) runs.set(id, (runs.get(id) ?? '') + value);
     else if (item.str.trim()) untagged = true;
   }
@@ -31,7 +39,7 @@ export async function extractPageText(page: PDFPageProxy): Promise<PageText> {
   const visit = (node: Structure, level?: number) => {
     const headingLevel = /^H[1-6]$/.test(node.role) ? Number(node.role[1]) : level;
     if (node.role === 'Figure' && 'alt' in node && typeof node.alt === 'string' && node.alt.trim()) {
-      result.blocks.push({ text: node.alt.trim() });
+      result.blocks.push({ text: node.alt.trim(), figure: true });
     }
     let text = '';
     const flush = () => {

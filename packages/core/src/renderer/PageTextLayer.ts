@@ -105,6 +105,11 @@ export class PageTextLayer {
       const level = block.headingLevel ?? 0;
       const tag = Number.isInteger(level) && level >= 1 && level <= 6 ? `h${level}` : 'p';
       const node = document.createElement(tag);
+      if (block.figure) {
+        node.setAttribute('role', 'img');
+        node.setAttribute('aria-label', block.text);
+        node.style.fontStyle = 'italic';
+      }
       node.dir = 'auto';
       node.textContent = block.text;
       body.appendChild(node);
