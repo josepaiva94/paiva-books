@@ -28,6 +28,8 @@ export interface SideOverlayMetrics {
 }
 
 export interface BookRigTurnEvents {
+  observeTurn?: (board?: 'open' | 'close') =>
+    ((progress: number, velocity: number, target: 0 | 1 | null) => void) | undefined;
   onFlipStart?: (info: {
     pageIndex: number;
     fromPage: number;
@@ -66,7 +68,6 @@ export class BookRig {
   private pageWidth = 1;
   private pageHeight = 1.4;
   private materialsOptions: BookMaterialOptions;
-  private physicsOptions: PhysicsOptions | undefined;
   private continuousSpread: number;
   private targetSpreadIndex: number;
   private activeDragTurnId: number | null = null;
@@ -82,7 +83,6 @@ export class BookRig {
   ) {
     this.stateModel = stateModel;
     this.materialsOptions = materials ?? {};
-    this.physicsOptions = physics;
     this.events = events;
 
     this.pageWidth = 1;
@@ -183,7 +183,6 @@ export class BookRig {
   }
 
   updatePhysics(physics?: PhysicsOptions): void {
-    this.physicsOptions = physics;
     this.sheetPool.setPhysics(physics);
   }
 
@@ -492,43 +491,23 @@ export class BookRig {
 
     this.targetSpreadIndex = clampedTarget;
 
-    // If flipping many spreads at once, fan up to 4 sheets cleanly onto the target spread
-    const maxFan = Math.min(4, distance);
-    if (distance <= maxFan) {
-      for (let i = 0; i < distance; i++) {
-        const fromIdx = startSpread + i * step;
-        const toIdx = fromIdx + step;
-        this.spawnTurn({
-          fromSpread: fromIdx,
-          toSpread: toIdx,
-          direction,
-          corner: 'programmatic',
-          verticalBias: i % 2 === 0 ? 0.35 : -0.25,
-          mode: 'spring',
-          initialProgress: 0,
-          targetProgress: 1,
-          delaySeconds: baseDelay + i * 0.08,
-        });
-      }
-    } else {
-      for (let i = 0; i < maxFan; i++) {
-        const isLast = i === maxFan - 1;
-        const sampleSpread = isLast
-          ? clampedTarget - step
-          : startSpread + Math.round((i / maxFan) * (distance - 1)) * step;
-        const toIdx = isLast ? clampedTarget : sampleSpread + step;
-        this.spawnTurn({
-          fromSpread: sampleSpread,
-          toSpread: toIdx,
-          direction,
-          corner: 'programmatic',
-          verticalBias: (i - 1.5) * 0.28,
-          mode: 'spring',
-          initialProgress: 0,
-          targetProgress: 1,
-          delaySeconds: baseDelay + i * 0.075,
-        });
-      }
+    // Long jumps sample up to four leaves, always finishing on the requested one.
+    const count = Math.min(4, distance);
+    const skip = distance > count;
+    for (let i = 0; i < count; i++) {
+      const offset = !skip ? i : i === count - 1 ? distance - 1 : Math.round(i * (distance - 1) / count);
+      const fromSpread = startSpread + offset * step;
+      this.spawnTurn({
+        fromSpread,
+        toSpread: fromSpread + step,
+        direction,
+        corner: 'programmatic',
+        verticalBias: skip ? (i - 1.5) * 0.28 : i % 2 === 0 ? 0.35 : -0.25,
+        mode: 'spring',
+        initialProgress: 0,
+        targetProgress: 1,
+        delaySeconds: baseDelay + i * (skip ? 0.075 : 0.08),
+      });
     }
   }
 
@@ -567,10 +546,11 @@ export class BookRig {
       : this.getCoverTurnSide(params.fromSpread, params.toSpread);
     const isHardcover = (this.materialsOptions.binding ?? 'hardcover') === 'hardcover';
     const rigid = coverTurnSide !== null && isHardcover;
+    const opening = coverTurnSide === 'front' ? fromInfo.isClosedFront : fromInfo.isClosedBack;
     const coverSurface: CoverTurnSurface | undefined =
       coverTurnSide !== null && (singlePage || !rigid)
         ? {
-            coverFace: fromInfo.isClosedFront || fromInfo.isClosedBack ? 1 : -1,
+            coverFace: opening ? 1 : -1,
             ...this.coverMesh.getOuterCoverSurface(),
           }
         : undefined;
@@ -593,6 +573,7 @@ export class BookRig {
       corner: params.corner,
     });
 
+    const motion = this.events.observeTurn?.(rigid ? (opening ? 'open' : 'close') : undefined);
     const turn = this.sheetPool.startTurn({
       pageIndex,
       fromSpread: params.fromSpread,
@@ -613,6 +594,7 @@ export class BookRig {
       frontTex: this.getTexture(frontPage),
       backTex: this.getTexture(backPage),
       onProgress: (progress, curlAngle, velocity) => {
+        motion?.(progress, velocity, turn?.mode === 'spring' ? turn.targetProgress : null);
         this.events.onFlipProgress?.({
           pageIndex,
           direction: params.direction,
@@ -805,12 +787,13 @@ export class BookRig {
     return { leftPage, rightPage };
   }
 
+  private getStackHeights(dist = this.stateModel.getSheetDistribution(this.continuousSpread)) {
+    return computeStackHeights(dist.totalSheets, dist.leftSheets, this.materialsOptions);
+  }
+
   private syncBookGeometry(): void {
     const dist = this.stateModel.getSheetDistribution(this.continuousSpread);
-    const heights = computeStackHeights(dist.totalSheets, dist.leftSheets, {
-      minThickness: this.materialsOptions.minThickness,
-      maxThickness: this.materialsOptions.maxThickness,
-    });
+    const heights = this.getStackHeights(dist);
 
     const isSingle = this.stateModel.getMode() === 'single';
     const isRtl = this.stateModel.getDirection() === 'rtl';
@@ -930,11 +913,7 @@ export class BookRig {
         ? this.pageWidth + overhang * 1.5
         : (this.pageWidth + overhang) * (1 + openFactor);
 
-    const dist = this.stateModel.getSheetDistribution(this.continuousSpread);
-    const heights = computeStackHeights(dist.totalSheets, dist.leftSheets, {
-      minThickness: this.materialsOptions.minThickness,
-      maxThickness: this.materialsOptions.maxThickness,
-    });
+    const heights = this.getStackHeights();
 
     return {
       pageWidth: this.pageWidth,
@@ -952,45 +931,26 @@ export class BookRig {
   }
 
   getSideOverlayMetrics(side: 'left' | 'right'): SideOverlayMetrics {
-    const halfH = this.pageHeight * 0.5;
+    let halfH = this.pageHeight * 0.5;
     const openFactor = this.stateModel.getOpenFactor(this.continuousSpread);
-    const dist = this.stateModel.getSheetDistribution(this.continuousSpread);
-    const heights = computeStackHeights(dist.totalSheets, dist.leftSheets, {
-      minThickness: this.materialsOptions.minThickness,
-      maxThickness: this.materialsOptions.maxThickness,
-    });
     const mode = this.stateModel.getMode();
-
+    let width = this.pageWidth;
+    let inset = 0;
+    let y: number;
     if (this.stateModel.getShowCover() && mode !== 'single' && openFactor < 0.05) {
-      const y = this.coverMesh.getClosedSurfaceY(heights.blockThickness);
+      y = this.coverMesh.getClosedSurfaceY(this.getStackHeights().blockThickness);
       const overhang = this.coverMesh.getBoardOverhang();
-      if (side === 'left') {
-        return {
-          y,
-          minX: -(this.pageWidth + overhang + 0.001),
-          maxX: -0.001,
-          halfH: halfH + overhang,
-        };
-      }
-      return {
-        y,
-        minX: 0.001,
-        maxX: this.pageWidth + overhang + 0.001,
-        halfH: halfH + overhang,
-      };
+      inset = 0.001;
+      width += overhang + inset;
+      halfH += overhang;
+    } else if (mode === 'single') {
+      y = this.coverMesh.getBoardThickness() + this.getStackHeights().blockThickness + 0.0015;
+    } else {
+      y = (side === 'left' ? this.stackMesh.getLeftTopY() : this.stackMesh.getRightTopY()) + 0.0012;
     }
-
-    if (mode === 'single') {
-      const y = this.coverMesh.getBoardThickness() + heights.blockThickness + 0.0015;
-      return side === 'left'
-        ? { y, minX: -this.pageWidth, maxX: 0, halfH }
-        : { y, minX: 0, maxX: this.pageWidth, halfH };
-    }
-
-    const y = (side === 'left' ? this.stackMesh.getLeftTopY() : this.stackMesh.getRightTopY()) + 0.0012;
     return side === 'left'
-      ? { y, minX: -this.pageWidth, maxX: 0, halfH }
-      : { y, minX: 0, maxX: this.pageWidth, halfH };
+      ? { y, minX: -width, maxX: inset ? -inset : 0, halfH }
+      : { y, minX: inset, maxX: width, halfH };
   }
 
   getActiveStackPlaneY(): number {
@@ -999,11 +959,7 @@ export class BookRig {
       this.stateModel.getMode() !== 'single' &&
       this.stateModel.getOpenFactor(this.continuousSpread) < 0.05
     ) {
-      const dist = this.stateModel.getSheetDistribution(this.continuousSpread);
-      const heights = computeStackHeights(dist.totalSheets, dist.leftSheets, {
-        minThickness: this.materialsOptions.minThickness,
-        maxThickness: this.materialsOptions.maxThickness,
-      });
+      const heights = this.getStackHeights();
       return this.coverMesh.getClosedSurfaceY(heights.blockThickness);
     }
     return Math.max(this.stackMesh.getLeftTopY(), this.stackMesh.getRightTopY());

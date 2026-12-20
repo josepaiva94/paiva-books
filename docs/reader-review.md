@@ -24,6 +24,8 @@ In **Images**, switch presets on the front cover, an open spread and the back co
 
 Drag an interior corner slowly to compare paper stiffness. The magazine leaves bend most readily, followed by the report, the linen journal and finally the thicker monograph stock. The magazine cover is a little stiffer than its pages.
 
+With sound on, hold the corner still until the rustle fades. Release it before halfway, then turn the page fully. The return should sound quieter. Compare the long rustle of satin stock with the short flick of a glossy leaf. Close the magazine and then the leather case to hear the difference between flexible paper and a rigid board.
+
 Keyboard focus uses the same brass outline as the settings button. The outline follows the focused control or reader region.
 
 ## Repeatable browser checks
@@ -32,7 +34,7 @@ Run `pnpm build` and `pnpm test:browser`, then open the printed loopback address
 
 The checks turn the cover, use the RTL keyboard shortcut, exercise 320 × 568 and 844 × 390 layouts, open the PDF text view and check search through all 120 pages of a generated PDF. They also exercise the settings fallback without native popovers and render the page-turn synthesizer into an offline audio buffer. With WebGL2 and motion enabled, inspect the captured frame for a raised sheet, continuous spine and two printed pages. The test checks that the capture contains pixels and that releasing the drag lands on the correct page.
 
-The custom element checks switch all four bindings, render the alternate cover previews and verify the paper edges, cover descriptions and reading position. They also check that the print guard follows the Enterprise preset.
+The custom element checks switch all four bindings, render the alternate cover previews and verify the paper edges, cover descriptions and reading position. With WebGL2 and motion enabled, they open and close each cover in a phone layout and check the visible angle in both directions. They also check that the print guard follows the Enterprise preset. The offline audio checks compare the decay of all four paper finishes and detect silent or clipped turns.
 
 ## Loading optional editions
 
@@ -48,6 +50,8 @@ Run `pnpm test:bundles` after building the examples. It walks each production ma
 | React Strict Mode could dispose the source before its first real render. A custom element could do the same when its options changed. | Skip the synchronous React probe. Transfer the source across connected element reconfiguration and dispose it on replacement or teardown. | React `PaivaBook.test.tsx`, `element.test.ts` |
 | Raster images could appear upside down while SVG pages looked correct. | Apply the bitmap UV transform on covers, resting pages and both sides of a turning sheet. | `textureCache.test.ts` and a labeled PNG in Chromium |
 | A turn could reverse near the spine, clip the lifted corner or finish on an outdated spread. | Keep the bend continuous, reserve space for a raised sheet, and cancel old turns when layout or direction changes. | `curlMath.test.ts`, `coverKinematics.test.ts` |
+| Single-page turns spent half their travel out of sight. A short backward pull could commit a turn. | Map the gesture to the visible half of the arc, keep hard boards rigid and use the same release threshold in both directions. | `coverKinematics.test.ts`, `themeAndA11y.test.ts` and phone browser checks |
+| Turns shared a pitched sound, a held page kept rustling and rapid jumps sounded all at once. | Give each paper finish a distinct sound and time the lift and landing of each sheet to its motion. | `audioController.test.ts`, `bookEngine.test.ts` and offline Web Audio checks |
 | The book looked flat and detached from the surface. | Add a recessed cover joint, curved gutter, paper grain, fanned leaf edges and contact shadows that follow the resting boards. | `coverKinematics.test.ts` and visual checks |
 | Page edges could miss a tap, while empty desk space could turn a page. | Use the projected book bounds for both pointer and touch input. Keep HTML controls clickable, mirror RTL and honor reduced motion. | `themeAndA11y.test.ts` |
 | Loading neighboring pages could displace a visible texture or return an already released one. | Pin the origin, destination and covers, prioritize nearby previews and check texture ownership before binding. | `textureCache.test.ts`, `bookEngine.test.ts` |
@@ -68,7 +72,7 @@ Run `pnpm test:bundles` after building the examples. It walks each production ma
 | Safari 27.0 on the iPhone 17e simulator | Passed the same checks. The production cover and controls also fit the phone viewport in Safari. |
 | Chromium 159 with software WebGL | Passed the browser fixture. Additional checks covered the Vanilla, React and Vue demos, HTML controls, navigation, custom toolbars and the image and text fallbacks. |
 
-The full unit suite passed 120 tests in 14 files. The browser fixture checks the midpoint canvas and landing page. It leaves the frame visible for inspection. It does not compare the image to a pixel baseline.
+The full unit suite passed 132 tests in 14 files. The browser fixture checks the midpoint canvas and landing page. It leaves the frame visible for inspection. It does not compare the image to a pixel baseline.
 
 ### Measured startup JavaScript
 
@@ -76,9 +80,9 @@ The table uses decimal kB and counts the production image edition's full startup
 
 | Demo | Previous 3D | Current 3D | Current 3D gzip | Without WebGL2 | Without WebGL2 gzip |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Vanilla | 762.41 | 724.49 | 188.55 | 401.69 | 110.49 |
-| Vue | 804.46 | 800.65 | 217.50 | 477.85 | 139.43 |
-| React | 960.52 | 955.02 | 259.26 | 632.23 | 181.19 |
+| Vanilla | 762.41 | 722.18 | 188.77 | 399.39 | 110.70 |
+| Vue | 804.46 | 798.34 | 217.66 | 475.54 | 139.59 |
+| React | 960.52 | 952.75 | 259.48 | 629.95 | 181.41 |
 
 The renderer costs 322.79 kB (78.07 kB gzip) when needed. Chromium with WebGL disabled fetched only the Vanilla entry and Three.js core at startup. The alternate SVG covers load when the reader selects their preset in **Images**. The PDF edition loads the adapter, PDF.js and the worker separately. The worker alone is about 1.38 MB before transfer compression.
 

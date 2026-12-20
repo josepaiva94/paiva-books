@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { PaivaBook, createPlaceholderSource } from '../src/index';
+import { AudioController, PaivaBook, createPlaceholderSource } from '../src/index';
+import type { BookRig } from '../src/renderer/BookRig';
 import type { PageSource } from '../src/types/source';
 
 function createMockSource(pageCount = 6): PageSource {
@@ -24,6 +25,65 @@ function createMockSource(pageCount = 6): PageSource {
 }
 
 describe('PaivaBook engine lifecycle', () => {
+  it('synchronizes queued sounds with visible motion and treats both boards symmetrically', async () => {
+    const container = document.createElement('div');
+    const book = new PaivaBook(container, {
+      source: createMockSource(8),
+      interaction: { mode: 'double' },
+    });
+    const rig = (book as unknown as { bookRig: BookRig }).bookRig;
+    const open = vi.spyOn(AudioController.prototype, 'playHardcoverOpen');
+    const close = vi.spyOn(AudioController.prototype, 'playHardcoverClose');
+    const page = vi.spyOn(AudioController.prototype, 'playPageFlip');
+    const step = (frames: number) => {
+      for (let i = 0; i < frames; i++) rig.update(1 / 60);
+    };
+    try {
+      await new Promise<void>(resolve => book.on('ready', () => resolve()));
+      rig.jumpToSpread(4, true);
+      expect(open).not.toHaveBeenCalled();
+      expect(page).not.toHaveBeenCalled();
+      step(4);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(page).not.toHaveBeenCalled();
+      step(6);
+      expect(page).toHaveBeenCalledTimes(1);
+      step(60);
+      expect(page).toHaveBeenCalledTimes(2);
+      expect(close).toHaveBeenCalledTimes(1);
+      rig.jumpToSpread(3, true);
+      step(60);
+      expect(open).toHaveBeenCalledTimes(2);
+      book.setMaterials({ binding: 'softcover', paper: { finish: 'glossy' } });
+      rig.jumpToSpread(4, true);
+      step(60);
+      expect(page).toHaveBeenCalledTimes(3);
+      expect(close).toHaveBeenCalledTimes(1);
+      // Interrupting a queued jump before the first frame cannot make a sound.
+      rig.jumpToSpread(1, true);
+      rig.jumpToSpread(0, false);
+      step(60);
+      expect(page).toHaveBeenCalledTimes(3);
+
+      // On phones the last leaf moves over a stationary back cover.
+      book.setMaterials({ binding: 'hardcover' });
+      book.setMode('single');
+      rig.jumpToSpread(6, false);
+      rig.jumpToSpread(7, true);
+      step(60);
+      rig.jumpToSpread(6, true);
+      step(60);
+      expect(page).toHaveBeenCalledTimes(5);
+      expect(open).toHaveBeenCalledTimes(2);
+      expect(close).toHaveBeenCalledTimes(1);
+    } finally {
+      book.destroy();
+      open.mockRestore();
+      close.mockRestore();
+      page.mockRestore();
+    }
+  });
+
   it('initializes source, emits ready, navigates spreads, and cleans up on destroy', async () => {
     const container = document.createElement('div');
     Object.defineProperty(container, 'clientWidth', { value: 1024 });

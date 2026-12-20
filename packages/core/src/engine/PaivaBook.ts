@@ -138,26 +138,22 @@ export class PaivaBook implements PaivaBookInstance {
         onNeedsRender: () => {
           this.sceneManager?.requestRender();
         },
+        observeTurn: board => this.audioController?.trackTurn(board),
         onFlipStart: (payload) => {
           this.state = { ...this.state, isFlipping: true };
           if (payload.corner !== 'programmatic') {
             void this.preloadSpreadWindow(this.stateModel.getSpreadInfo(payload.toPage).spreadIndex);
           }
           this.restingOverlayManager?.setVisible(false);
-          this.triggerFlipStartAudio(payload);
           this.sceneManager?.requestRender();
           this.bus.emit('flipStart', payload);
           this.pluginManager.emitFlipStart(payload);
         },
         onFlipProgress: (payload) => {
-          if (this.bookRig.isDragging()) {
-            this.audioController?.modulateDragRustle(payload.velocity);
-          }
           this.bus.emit('flipProgress', payload);
         },
         onFlipEnd: (payload) => {
           this.state = { ...this.state, isFlipping: this.bookRig.isFlipping() };
-          this.triggerFlipEndAudio(payload);
           if (!payload.completed && !this.state.isFlipping) {
             this.restingOverlayManager?.setVisible(true);
           }
@@ -177,6 +173,7 @@ export class PaivaBook implements PaivaBookInstance {
     if (typeof document !== 'undefined') {
       this.contentGuard = new ContentGuard(this.container, this.branding.protection);
       this.audioController = new AudioController(options.sound);
+      this.audioController.setMaterials(options.materials);
 
       this.sceneManager = new SceneManager({
         container: this.container,
@@ -325,40 +322,6 @@ export class PaivaBook implements PaivaBookInstance {
       this.lastPreloadedZoom = this.state.zoom;
       void this.preloadSpreadWindow(this.stateModel.getSpreadInfo().spreadIndex);
     }, 120);
-  }
-
-  private triggerFlipStartAudio(payload: PaivaBookEvents['flipStart']): void {
-    if (!this.audioController) return;
-    const isHardcover = (this.materials?.binding ?? 'hardcover') === 'hardcover';
-    if (isHardcover && this.stateModel.getShowCover()) {
-      const total = this.stateModel.getPageCount();
-      const isBack =
-        total >= 2 &&
-        total % 2 === 0 &&
-        (payload.toPage === total - 1 || payload.fromPage === total - 1);
-      if (payload.fromPage === 0 && payload.direction === 'forward') {
-        this.audioController.playHardcoverOpen();
-        return;
-      }
-      if ((payload.toPage === 0 && payload.direction === 'backward') || isBack) {
-        this.audioController.playPageFlip(0.65);
-        return;
-      }
-    }
-    this.audioController.playPageFlip();
-  }
-
-  private triggerFlipEndAudio(payload: PaivaBookEvents['flipEnd']): void {
-    if (!this.audioController) return;
-    const isHardcover = (this.materials?.binding ?? 'hardcover') === 'hardcover';
-    if (payload.completed && isHardcover && this.stateModel.getShowCover()) {
-      const spread = this.stateModel.getSpreadInfo(payload.currentPage);
-      if (spread.isClosedFront || spread.isClosedBack) {
-        this.audioController.playHardcoverClose();
-        return;
-      }
-    }
-    this.audioController.playPageSettle(payload.completed ? 1 : 0.6);
   }
 
   private async initializeSource(): Promise<void> {
@@ -980,6 +943,7 @@ export class PaivaBook implements PaivaBookInstance {
   setMaterials(materials: BookMaterialOptions): void {
     this.assertNotDestroyed();
     this.materials = { ...materials };
+    this.audioController?.setMaterials(this.materials);
     this.bookRig.updateMaterials(this.materials);
     this.sceneManager?.requestRender();
   }

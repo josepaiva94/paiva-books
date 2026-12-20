@@ -2,15 +2,20 @@
 
 ## 1. Web Audio Synthesizer (`AudioController`)
 
-`AudioController` (`packages/core/src/audio/AudioController.ts`) operates out of the box with **zero external `.mp3`/`.wav` assets**:
+`AudioController` generates sound locally with Web Audio. Overlapping bursts of filtered noise give each sheet a low rustle, short creases and a soft landing. Each burst draws from a different part of a shared buffer. The default sounds need no audio downloads.
 
-- **Mobile autoplay compliance:** `AudioContext` is lazily created and resumed only on the first `pointerdown` or `keydown` gesture.
-- **Procedural foley synthesis:** Uses a precomputed pink-weighted noise buffer routed through dynamic `BiquadFilterNode` sweeps and `GainNode` envelopes:
-  - `playPageFlip()`: bandpass sweep (`920 Hz -> 2400 Hz -> 740 Hz`) triggered on interior page flips.
-  - `playPageSettle()`: low-passed (`320 Hz`) soft paper thump triggered on `flipEnd`.
-  - `playHardcoverOpen()` / `playHardcoverClose()`: heavier low-frequency resonance combined with paper rustle when opening/closing hardcover boards.
-  - `modulateDragRustle(velocity)`: rate-limited micro-rustles driven by interactive pointer drag speed.
-  - `playBookmark()`: silk-bandpass swipe sound.
+| Demo | Paper finish | What to listen for |
+| --- | --- | --- |
+| Atelier Luxury | `satin` | A long, low rustle and a deep tap as the leather case closes. |
+| Nordic Minimal | `uncoated` | A dry, textured shuffle and a lighter linen board landing. |
+| Glossy Magazine | `glossy` | A short, bright flick. The flexible cover rustles like the printed leaves. |
+| Enterprise DRM | `matte` | A quick, muted shuffle and a compact tap from the slim case. |
+
+During a 3D turn, each sheet sounds as it lifts and again just before it lands. A quick jump staggers these sounds with the leaves. Drag speed controls the rustle. Holding a page still lets it fall silent. A lifted page that springs back lands quietly.
+
+The front and back boards share the same opening and closing sounds when they pivot. In single-page mode, the back cover stays still underneath the last leaf, so you hear only the paper turn.
+
+`book.setMaterials()` changes the synthesized paper and cover sounds along with their appearance. Volume, mute and custom samples are preserved. The reader listens for `pointerdown`, `touchend` and `keydown` to unlock audio and listens again if the browser suspends or interrupts it.
 
 ### Custom Branded Sound Packs & Runtime Controls
 

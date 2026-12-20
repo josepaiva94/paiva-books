@@ -74,19 +74,30 @@ async function longDocument() {
 }
 
 async function audio() {
-  // Render the actual synth without a device, speakers or autoplay permission.
   const NativeAudio = window.AudioContext;
-  const ctx = new OfflineAudioContext(1, 12000, 44100);
-  const controller = new AudioController();
+  const tails = {};
   try {
-    window.AudioContext = function () { return ctx; };
-    controller.playPageFlip();
-    const samples = (await ctx.startRendering()).getChannelData(0);
-    assert(samples.every(Number.isFinite) && samples.some(s => Math.abs(s) > 0.001), 'Silent flip');
-    checks.push('offline Web Audio');
+    for (const { id, materials } of createBrandPresets()) {
+      const ctx = new OfflineAudioContext(1, 16000, 44100);
+      window.AudioContext = function () { return ctx; };
+      const controller = new AudioController();
+      try {
+        controller.setMaterials(materials);
+        controller.playPageFlip();
+        const samples = (await ctx.startRendering()).getChannelData(0);
+        assert(samples.every(Number.isFinite) && samples.some(s => Math.abs(s) > 0.001), 'Silent flip ' + id);
+        assert(samples.every(s => Math.abs(s) < 1), 'Clipped flip ' + id);
+        tails[id] = samples.findLastIndex(s => Math.abs(s) > 0.00001);
+      } finally {
+        controller.dispose();
+      }
+    }
+    assert(tails['atelier-luxury'] > tails['nordic-minimal'] &&
+      tails['nordic-minimal'] > tails['enterprise-secure'] &&
+      tails['enterprise-secure'] > tails['vogue-magazine'], 'Paper sounds have the wrong decay');
+    checks.push('offline Web Audio for four stocks');
   } finally {
     window.AudioContext = NativeAudio;
-    controller.dispose();
   }
 }
 
@@ -111,7 +122,7 @@ function fallback() {
   }
 }
 
-async function checkBindings(book) {
+async function checkBindings(book, animated) {
   const stiffness = Object.fromEntries(createBrandPresets().map(p => [p.id, p.physics.paperStiffness]));
   assert(stiffness['atelier-luxury'] > stiffness['nordic-minimal'] &&
     stiffness['nordic-minimal'] > stiffness['enterprise-secure'] &&
@@ -119,6 +130,24 @@ async function checkBindings(book) {
   const stage = book.shadowRoot.querySelector('[data-pb-root]');
   const label = () => stage.querySelector('[data-pb-canvas]')?.getAttribute('aria-label');
   const source = book.source;
+  const checkTurn = async () => {
+    if (!animated) return;
+    const angles = [];
+    const stop = book.instance.on('flipProgress', ({ curlAngle }) => angles.push(curlAngle));
+    try {
+      await book.instance.next();
+      await until(() => book.getState().currentPage === 1, 'Single-page cover did not open');
+      assert(angles.some(a => a > 0.2 && a < 1.4) && Math.max(...angles) <= Math.PI / 2,
+        'Cover rotated beyond the visible spine');
+      angles.length = 0;
+      await book.instance.prev();
+      await until(() => book.getState().currentPage === 0, 'Single-page cover did not close');
+      assert(angles.some(a => a > 1.75 && a < 2.95) && Math.min(...angles) >= Math.PI / 2,
+        'Reverse turn started on the hidden side');
+    } finally {
+      stop();
+    }
+  };
   const select = id => {
     query(`[data-preset-id="${id}"]`).click();
     assert(book.source === source, 'Changing bindings replaced the book');
@@ -141,14 +170,17 @@ async function checkBindings(book) {
     }
   };
   const original = label();
+  await checkTurn();
   const nordic = select('nordic-minimal');
   await checkPrint('pale blue linen', 'Arch and sun');
+  await checkTurn();
   assert(nordic.cover.finish === 'linen' && nordic.paper.finish === 'uncoated' &&
     nordic.boardOverhang < 0.01 && lined(nordic, nordic.cover.color) &&
     nordic.pageEdges.color === nordic.paper.tint, 'Nordic trim and stock');
 
   const report = select('enterprise-secure');
   await checkPrint('Confidential board report', 'Confidential');
+  await checkTurn();
   assert(report.cover.finish === 'matte' && !report.spine.rounded &&
     report.boardOverhang < nordic.boardOverhang && lined(report, report.paper.tint) &&
     report.pageEdges.style === 'natural' && report.pageEdges.color === report.paper.tint,
@@ -172,6 +204,8 @@ async function checkBindings(book) {
   checks.push('hardcover trim, cover labels, print guard and reading position');
   const magazine = select('vogue-magazine');
   await checkPrint('Light and Shadow', 'issue 42');
+  await checkTurn();
+  if (animated) checks.push('four phone covers in both directions');
   assert(magazine.cover.finish === 'glossy' && magazine.boardOverhang === 0, 'Magazine trim');
   assert(magazine.pageEdges.style === 'natural' && magazine.pageEdges.color === magazine.paper.tint &&
     magazine.endpapers.front.color === magazine.paper.tint && magazine.endpapers.back.color === magazine.paper.tint,
@@ -234,7 +268,9 @@ async function run() {
   assert(frame.contentWindow.getComputedStyle(toolbar).position === 'absolute' &&
     toolbar.querySelector('.pb-more').offsetWidth > 0, 'Shadow styles unavailable');
   checks.push('edition switching and element styles');
-  await checkBindings(query('paiva-book'));
+  resize(390, 844);
+  await until(() => query('paiva-book').getState().mode === 'single', 'Single-page layout');
+  await checkBindings(query('paiva-book'), !preview.hidden);
   frame.parentElement.remove();
   status.textContent = 'Checking a 120-page document and synthesizing a page turn…';
   await longDocument();
