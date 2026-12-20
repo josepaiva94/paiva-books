@@ -129,6 +129,8 @@ pnpm typecheck
 pnpm build
 pnpm build:examples
 pnpm test
+pnpm test:bundles
+pnpm test:browser  # Open the printed local URL in each browser, then stop with Ctrl+C.
 
 # Run interactive white-label showcase demos:
 pnpm --filter @paiva-books/example-vanilla dev

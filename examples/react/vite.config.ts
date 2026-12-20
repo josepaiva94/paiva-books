@@ -1,8 +1,8 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
-import { exampleBuild } from '../shared/build';
+import { exampleConfig } from '../shared/build';
 
 export default defineConfig({
-  plugins: [react()],
-  build: exampleBuild,
+  ...exampleConfig,
+  plugins: [react(), ...exampleConfig.plugins],
 });

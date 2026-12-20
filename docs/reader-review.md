@@ -19,7 +19,9 @@ The checks turn the cover, use the RTL keyboard shortcut, exercise 320 × 568 an
 
 ## Loading optional editions
 
-The shared demos create the image source immediately. The other editions load their example content and adapter when selected. The Vanilla custom element also loads on first use and gets its minified shadow styles from Vite's inline CSS import. The browser test switches formats while a module is loading, then checks the element's computed toolbar styles. Vite builds the Three.js core and WebGL modules as separate cacheable files shared by the three demos.
+The shared demos create the image source immediately. The other editions load their example content and adapter when selected. The Vanilla custom element also loads on first use and gets its minified shadow styles from Vite's inline CSS import. The browser test switches formats while a module is loading, then checks the element's computed toolbar styles. Vite builds the Three.js core and WebGL modules as separate cacheable files shared by the three demos. The demo build resolves the core imports against Three.js's matching core module. Verify that split when changing Three.js or Vite. Library consumers decide how to bundle the Three.js dependency.
+
+Run `pnpm test:bundles` after building the examples. It walks each production manifest, counts every imported JavaScript file once and measures both minified and gzipped bytes. It checks the complete 3D startup total against the previous production build and verifies that the PDF runtime, optional editions and custom element stay off the initial path.
 
 ## Findings and changes
 
