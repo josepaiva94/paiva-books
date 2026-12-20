@@ -1,13 +1,9 @@
 <script setup lang="ts">
-import { createHtmlSource } from '@paiva-books/core/html';
-import { createImageSource } from '@paiva-books/core/images';
-import { createPdfSource } from '@paiva-books/core/pdf';
 import {
   createBrandPresets,
   installSettingsFallback,
-  createEditorialImagePages,
-  createInteractiveHtmlPages,
-  createSamplePdfBytes,
+  createExampleSource,
+  type Edition,
 } from '@paiva-books/example-shared';
 import { PaivaBook } from '@paiva-books/vue';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -19,27 +15,16 @@ onUnmounted(() => cleanupSettings?.());
 
 const presets = createBrandPresets();
 const presetIdx = ref(0);
-const sourceKind = ref<'images' | 'html' | 'pdf'>('images');
+const sourceKind = ref<Edition>('images');
 const customSlots = ref(false);
 const page = ref(0);
 const bookRef = ref<InstanceType<typeof PaivaBook> | null>(null);
 
 const activePreset = computed(() => presets[presetIdx.value]!);
 
-const source = computed(() => {
-  if (sourceKind.value === 'html') {
-    return createHtmlSource({ pages: createInteractiveHtmlPages() });
-  }
-  if (sourceKind.value === 'pdf') {
-    return createPdfSource({
-      src: createSamplePdfBytes(6),
-      workerSrc: pdfWorkerUrl,
-    });
-  }
-  return createImageSource({ pages: createEditorialImagePages() });
-});
+const source = computed(() => createExampleSource(sourceKind.value, pdfWorkerUrl));
 
-function switchSource(kind: 'images' | 'html' | 'pdf') {
+function switchSource(kind: Edition) {
   if (kind === sourceKind.value) return;
   page.value = 0;
   sourceKind.value = kind;

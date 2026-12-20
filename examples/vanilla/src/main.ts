@@ -1,28 +1,23 @@
 import '@paiva-books/core/theme.css';
-import { PaivaBook, type PageSource, type ReadingDirection } from '@paiva-books/core';
-import { PaivaBookElement, definePaivaBookElement } from '@paiva-books/core/element';
-import { createHtmlSource } from '@paiva-books/core/html';
-import { createImageSource } from '@paiva-books/core/images';
-import { createPdfSource } from '@paiva-books/core/pdf';
+import { PaivaBook, type ReadingDirection } from '@paiva-books/core';
+import type { PaivaBookElement } from '@paiva-books/core/element';
 import { createDefaultUI } from '@paiva-books/core/ui';
 import {
   createBrandPresets,
   installSettingsFallback,
-  createEditorialImagePages,
-  createInteractiveHtmlPages,
-  createSamplePdfBytes,
+  createExampleSource,
+  type Edition,
 } from '@paiva-books/example-shared';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import './styles.css';
 
-definePaivaBookElement();
 const cleanupSettings = installSettingsFallback();
 import.meta.hot?.dispose(cleanupSettings);
 
 const presets = createBrandPresets();
 let activePreset = presets[0]!;
 let runtimeTarget: 'imperative' | 'element' = 'imperative';
-let sourceKind: 'images' | 'html' | 'pdf' = 'images';
+let sourceKind: Edition = 'images';
 let direction: ReadingDirection = 'ltr';
 let soundEnabled = true;
 
@@ -35,20 +30,13 @@ const presetLabel = document.getElementById('preset-label')!;
 const settings = document.getElementById('settings')!;
 presetLabel.textContent = activePreset.name;
 
-function buildSource(): PageSource {
-  if (sourceKind === 'html') {
-    return createHtmlSource({ pages: createInteractiveHtmlPages() });
+let mountRequest = 0;
+async function mountViewer() {
+  const request = ++mountRequest;
+  if (runtimeTarget === 'element') {
+    await import('@paiva-books/core/element');
+    if (request !== mountRequest) return;
   }
-  if (sourceKind === 'pdf') {
-    return createPdfSource({
-      src: createSamplePdfBytes(6),
-      workerSrc: pdfWorkerUrl,
-    });
-  }
-  return createImageSource({ pages: createEditorialImagePages() });
-}
-
-function mountViewer() {
   soundEnabled = (activeBook ?? activeElement)?.getState()?.soundEnabled ?? soundEnabled;
   activeBook?.destroy();
   activeBook = null;
@@ -56,7 +44,7 @@ function mountViewer() {
   activeElement = null;
   stage.replaceChildren();
 
-  const source = buildSource();
+  const source = createExampleSource(sourceKind, pdfWorkerUrl);
 
   if (runtimeTarget === 'imperative') {
     activeBook = new PaivaBook(stage, {
@@ -134,7 +122,7 @@ elBtn.addEventListener('click', () => {
   mountViewer();
 });
 
-const sourceButtons: Array<[string, 'images' | 'html' | 'pdf']> = [
+const sourceButtons: Array<[string, Edition]> = [
   ['src-images', 'images'],
   ['src-html', 'html'],
   ['src-pdf', 'pdf'],

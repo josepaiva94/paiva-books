@@ -15,7 +15,7 @@ import type { PageSource } from './types/source';
 import type { LightingPreset, PaivaBookTheme, ThemePreset } from './types/theme';
 import type { PaivaBookUIController, PaivaBookUIOptions, PaivaBookUISlots } from './types/ui';
 import { createDefaultUI } from './ui/index';
-import themeCss from './ui/styles/theme.css?raw';
+import themeCss from './ui/styles/theme.css?inline';
 
 const BaseHTMLElement: typeof HTMLElement =
   typeof HTMLElement !== 'undefined' ? HTMLElement : (class {} as typeof HTMLElement);

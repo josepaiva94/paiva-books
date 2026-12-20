@@ -1,5 +1,6 @@
 import { createPdfSource } from '@paiva-books/core/pdf';
-import { createSamplePdfBytes, installSettingsFallback } from '@paiva-books/example-shared';
+import { installSettingsFallback } from '@paiva-books/example-shared';
+import { createSamplePdfBytes } from '../../shared/src/courtyard';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { AudioController } from '@paiva-books/core';
 
@@ -132,6 +133,8 @@ async function run() {
   checks.push('RTL keyboard');
   status.textContent = 'Checking phone layouts and PDF text…';
   resize(320, 568);
+  // Change editions before the first lazy source resolves.
+  query('#src-html').click();
   query('#src-pdf').click();
   await until(() => query('article')?.textContent.includes('The Courtyard'), 'PDF cover text');
   tool('More controls').click();
@@ -148,6 +151,14 @@ async function run() {
   await wait(300);
   assert(query('.pb-tools').getBoundingClientRect().top >= 0, 'Landscape menu clipped');
   checks.push('phone, PDF text and landscape');
+  query('#src-images').click();
+  query('#mode-element').click();
+  await until(() => query('paiva-book')?.shadowRoot?.querySelector('canvas[aria-label*="Architectura"]'),
+    'Deferred element');
+  const toolbar = query('paiva-book').shadowRoot.querySelector('.pb-toolbar');
+  assert(frame.contentWindow.getComputedStyle(toolbar).position === 'absolute' &&
+    toolbar.querySelector('.pb-more').offsetWidth > 0, 'Shadow styles unavailable');
+  checks.push('edition switching and element styles');
   frame.parentElement.remove();
   status.textContent = 'Checking a 120-page document and synthesizing a page turn…';
   await longDocument();

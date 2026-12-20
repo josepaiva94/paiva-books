@@ -17,6 +17,10 @@ Run `pnpm build` and `pnpm test:browser`, then open the printed loopback address
 
 The checks turn the cover, use the RTL keyboard shortcut, exercise 320 × 568 and 844 × 390 layouts, open the PDF text view and check search through all 120 pages of a generated PDF. They also exercise the settings fallback without native popovers and render the page-turn synthesizer into an offline audio buffer. With WebGL2 and motion enabled, inspect the captured frame for a raised sheet, continuous spine and two printed pages. The test checks that the capture contains pixels and that releasing the drag lands on the correct page.
 
+## Loading optional editions
+
+The shared demos create the image source immediately. The other editions load their example content and adapter when selected. The Vanilla custom element also loads on first use and gets its minified shadow styles from Vite's inline CSS import. The browser test switches formats while a module is loading, then checks the element's computed toolbar styles. Vite builds the Three.js core and WebGL modules as separate cacheable files shared by the three demos.
+
 ## Findings and changes
 
 | What the reader experienced | Change | Regression coverage |

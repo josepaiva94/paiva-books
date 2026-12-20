@@ -1,12 +1,8 @@
-import { createHtmlSource } from '@paiva-books/core/html';
-import { createImageSource } from '@paiva-books/core/images';
-import { createPdfSource } from '@paiva-books/core/pdf';
 import {
   createBrandPresets,
   installSettingsFallback,
-  createEditorialImagePages,
-  createInteractiveHtmlPages,
-  createSamplePdfBytes,
+  createExampleSource,
+  type Edition,
 } from '@paiva-books/example-shared';
 import { PaivaBook, type PaivaBookRef } from '@paiva-books/react';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -16,25 +12,14 @@ export function App() {
   useEffect(installSettingsFallback, []);
   const presets = useMemo(() => createBrandPresets(), []);
   const [presetIdx, setPresetIdx] = useState(0);
-  const [sourceKind, setSourceKind] = useState<'images' | 'html' | 'pdf'>('images');
+  const [sourceKind, setSourceKind] = useState<Edition>('images');
   const [customToolbar, setCustomToolbar] = useState(false);
   const [page, setPage] = useState(0);
   const bookRef = useRef<PaivaBookRef>(null);
 
   const activePreset = presets[presetIdx]!;
 
-  const source = useMemo(() => {
-    if (sourceKind === 'html') {
-      return createHtmlSource({ pages: createInteractiveHtmlPages() });
-    }
-    if (sourceKind === 'pdf') {
-      return createPdfSource({
-        src: createSamplePdfBytes(6),
-        workerSrc: pdfWorkerUrl,
-      });
-    }
-    return createImageSource({ pages: createEditorialImagePages() });
-  }, [sourceKind]);
+  const source = useMemo(() => createExampleSource(sourceKind, pdfWorkerUrl), [sourceKind]);
 
   return (
     <div className="layout">
