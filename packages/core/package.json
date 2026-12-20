@@ -1,6 +1,19 @@
 {
   "name": "@paiva-books/core",
   "version": "0.1.0",
+  "description": "A TypeScript flipbook reader for images, PDFs and HTML with 3D page turns, touch gestures and optional controls.",
+  "keywords": ["flipbook", "ebook", "pdf", "page-turn", "three.js", "webgl", "web-components"],
+  "license": "MIT",
+  "author": "José C. Paiva (https://jcpaiva.dev)",
+  "homepage": "https://josepaiva94.github.io/paiva-books/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/josepaiva94/paiva-books.git",
+    "directory": "packages/core"
+  },
+  "bugs": "https://github.com/josepaiva94/paiva-books/issues",
+  "files": ["dist"],
+  "publishConfig": { "access": "public" },
   "type": "module",
   "sideEffects": ["./dist/element.js", "./dist/theme.css"],
   "main": "./dist/index.js",
@@ -39,6 +52,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@types/three": "^0.174.0",
     "three": "^0.174.0"
   },
   "peerDependencies": {
@@ -50,7 +64,6 @@
     }
   },
   "devDependencies": {
-    "@types/three": "^0.174.0",
     "pdfjs-dist": "^4.10.38",
     "typescript": "^5.8.2",
     "vite": "^6.2.0",

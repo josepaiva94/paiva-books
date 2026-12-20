@@ -1,6 +1,19 @@
 {
   "name": "@paiva-books/react",
   "version": "0.1.0",
+  "description": "React components and hooks for the PaivaBooks 3D flipbook reader.",
+  "keywords": ["flipbook", "ebook", "pdf", "page-turn", "react", "react-dom"],
+  "license": "MIT",
+  "author": "José C. Paiva (https://jcpaiva.dev)",
+  "homepage": "https://josepaiva94.github.io/paiva-books/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/josepaiva94/paiva-books.git",
+    "directory": "packages/react"
+  },
+  "bugs": "https://github.com/josepaiva94/paiva-books/issues",
+  "files": ["dist"],
+  "publishConfig": { "access": "public" },
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.js",

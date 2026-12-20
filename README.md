@@ -1,4 +1,6 @@
-# PaivaBooks (`paiva-books`)
+# PaivaBooks
+
+[Documentation](https://josepaiva94.github.io/paiva-books/) · [Live reader](https://josepaiva94.github.io/paiva-books/demo/) · [MIT licence](./LICENSE) · [José C. Paiva](https://jcpaiva.dev)
 
 A framework-agnostic, white-label 3D interactive ebook & publication flipbook library built on **TypeScript**, **Three.js (WebGL2)**, and the **Web Audio API**.
 
@@ -28,14 +30,22 @@ Try the [reader walkthrough and review](./docs/reader-review.md) in the Vanilla,
 
 ## Quick Start (Vanilla ESM)
 
+```sh
+npm install @paiva-books/core
+```
+
+Give the host a height, for example `<div id="book-stage" style="height: 70vh"></div>`. Use your own image URLs or try `createPlaceholderSource()` from core.
+
 ```ts
 import { PaivaBook } from '@paiva-books/core';
+import { createDefaultUI } from '@paiva-books/core/ui';
 import { createImageSource } from '@paiva-books/core/images';
 import '@paiva-books/core/theme.css';
 
 const container = document.getElementById('book-stage')!;
 
 const book = new PaivaBook(container, {
+  ui: createDefaultUI(),
   source: createImageSource({
     pages: [
       { thumb: '/pages/cover-sm.webp', full: '/pages/cover.webp' },
@@ -63,10 +73,15 @@ const book = new PaivaBook(container, {
 
 ### React 18 / 19+
 
+```sh
+npm install @paiva-books/core @paiva-books/react
+```
+
 ```tsx
 import { useMemo } from 'react';
 import { PaivaBook } from '@paiva-books/react';
 import { createImageSource } from '@paiva-books/core/images';
+import '@paiva-books/core/theme.css';
 
 export function Reader({ pages }: { pages: string[] }) {
   const source = useMemo(() => createImageSource({ pages }), [pages]);
@@ -82,11 +97,16 @@ export function Reader({ pages }: { pages: string[] }) {
 
 ### Vue 3
 
+```sh
+npm install @paiva-books/core @paiva-books/vue
+```
+
 ```vue
 <script setup lang="ts">
 import { ref } from 'vue';
 import { PaivaBook } from '@paiva-books/vue';
 import { createImageSource } from '@paiva-books/core/images';
+import '@paiva-books/core/theme.css';
 
 const page = ref(0);
 const source = createImageSource({
@@ -111,13 +131,9 @@ const source = createImageSource({
 
 ---
 
-## Implementation Status
+## Publishing
 
-- **Phase 1 — Monorepo, Types & Build Pipeline:** Complete
-- **Phase 2 — 3D Engine, Curl Physics & Physical Materials:** Complete (`BookRig`, GLSL curl + shadow shaders, `CoverMesh`, `PageStackMesh`, `RibbonMesh`, `CameraRig`, `LightingRig`, `SceneManager`)
-- **Phase 3 — Content Adapters, Watermarking, Plugins & Sound:** Complete (`ImagePageSource`, `PdfPageSource`, `HtmlPageSource`, `RestingOverlayManager`, `TextureCache`, `WatermarkCompositor`, `ContentGuard`, `PluginManager`, `AudioController`)
-- **Phase 4 — Default Reader UI Chrome, Mobile Pinch/Pan & Accessibility:** Complete (`DefaultReaderUI`, `theme.css`, `ThemeManager`, `GestureController`, `KeyboardA11y`, reduced-motion crossfade, responsive `auto` breakpoint)
-- **Phase 5 — Full React/Vue Slot Portals, `<paiva-book>` Runtime & Example Apps:** Complete (`PaivaBookElement` with Shadow DOM/`::part()`/`<slot>`/`pb-*` events, React `createPortal` slot bridges, Vue `<Teleport>` slots, and Vanilla/React/Vue White-Label Showcase demos)
+See the [release guide](./RELEASING.md) to prepare and inspect the three public npm packages. Run `pnpm pack:release` to build verified archives locally.
 
 ---
 

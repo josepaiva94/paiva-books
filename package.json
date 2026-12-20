@@ -1,10 +1,13 @@
 {
   "name": "paiva-books",
   "private": true,
+  "license": "MIT",
+  "author": "José C. Paiva (https://jcpaiva.dev)",
   "type": "module",
   "packageManager": "pnpm@10.33.4",
   "scripts": {
     "build": "pnpm --filter \"./packages/*\" build",
+    "pack:release": "pnpm build && node scripts/pack-release.mjs",
     "build:examples": "pnpm --filter \"./examples/*\" build",
     "typecheck": "pnpm --filter @paiva-books/core typecheck && pnpm --filter @paiva-books/react typecheck && pnpm --filter @paiva-books/vue typecheck",
     "test": "vitest run",
