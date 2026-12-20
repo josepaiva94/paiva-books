@@ -3,15 +3,17 @@ import { createImageSource } from '@paiva-books/core/images';
 import { createPdfSource } from '@paiva-books/core/pdf';
 import {
   createBrandPresets,
+  installSettingsFallback,
   createEditorialImagePages,
   createInteractiveHtmlPages,
   createSamplePdfBytes,
 } from '@paiva-books/example-shared';
 import { PaivaBook, type PaivaBookRef } from '@paiva-books/react';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 export function App() {
+  useEffect(installSettingsFallback, []);
   const presets = useMemo(() => createBrandPresets(), []);
   const [presetIdx, setPresetIdx] = useState(0);
   const [sourceKind, setSourceKind] = useState<'images' | 'html' | 'pdf'>('images');

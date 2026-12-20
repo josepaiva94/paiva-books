@@ -6,6 +6,39 @@ import type {
 } from '@paiva-books/core';
 import { plate } from './architectura';
 
+/** Preserve the settings menu on browsers without native HTML popovers. */
+export function installSettingsFallback(): () => void {
+  const panel = document.getElementById('settings');
+  const trigger = document.querySelector<HTMLButtonElement>('[popovertarget="settings"]');
+  if (!panel || !trigger || typeof panel.showPopover === 'function') return () => {};
+  const setOpen = (open: boolean) => {
+    panel.dispatchEvent(new Event('beforetoggle'));
+    panel.hidden = !open;
+    trigger.setAttribute('aria-expanded', String(open));
+  };
+  const toggle = () => setOpen(panel.hidden);
+  const dismiss = (event: PointerEvent) => {
+    if (!panel.hidden && event.target instanceof Node &&
+        !panel.contains(event.target) && !trigger.contains(event.target)) setOpen(false);
+  };
+  const escape = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && !panel.hidden) {
+      setOpen(false);
+      trigger.focus();
+    }
+  };
+  trigger.setAttribute('aria-controls', panel.id);
+  setOpen(false);
+  trigger.addEventListener('click', toggle);
+  document.addEventListener('pointerdown', dismiss);
+  document.addEventListener('keydown', escape);
+  return () => {
+    trigger.removeEventListener('click', toggle);
+    document.removeEventListener('pointerdown', dismiss);
+    document.removeEventListener('keydown', escape);
+  };
+}
+
 export interface BrandShowcasePreset {
   id: string;
   name: string;

@@ -7,6 +7,7 @@ import { createPdfSource } from '@paiva-books/core/pdf';
 import { createDefaultUI } from '@paiva-books/core/ui';
 import {
   createBrandPresets,
+  installSettingsFallback,
   createEditorialImagePages,
   createInteractiveHtmlPages,
   createSamplePdfBytes,
@@ -15,6 +16,8 @@ import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import './styles.css';
 
 definePaivaBookElement();
+const cleanupSettings = installSettingsFallback();
+import.meta.hot?.dispose(cleanupSettings);
 
 const presets = createBrandPresets();
 let activePreset = presets[0]!;

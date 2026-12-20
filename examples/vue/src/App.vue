@@ -4,13 +4,18 @@ import { createImageSource } from '@paiva-books/core/images';
 import { createPdfSource } from '@paiva-books/core/pdf';
 import {
   createBrandPresets,
+  installSettingsFallback,
   createEditorialImagePages,
   createInteractiveHtmlPages,
   createSamplePdfBytes,
 } from '@paiva-books/example-shared';
 import { PaivaBook } from '@paiva-books/vue';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { computed, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+
+let cleanupSettings: (() => void) | undefined;
+onMounted(() => { cleanupSettings = installSettingsFallback(); });
+onUnmounted(() => cleanupSettings?.());
 
 const presets = createBrandPresets();
 const presetIdx = ref(0);
