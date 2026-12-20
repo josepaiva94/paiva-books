@@ -486,9 +486,16 @@ export class DefaultReaderUI implements PaivaBookUIController {
       const panel = document.createElement('div');
       panel.id = `pb-tools-${this.instanceId}`;
       panel.className = 'pb-tools';
+      panel.setAttribute('role', 'group');
+      panel.setAttribute('aria-label', locale.moreControls ?? 'More controls');
       const more = this.makeIconButton(UI_ICONS.more, locale.moreControls ?? 'More controls', () => {
         this.closeDrawers();
-        more.setAttribute('aria-expanded', String(more.getAttribute('aria-expanded') !== 'true'));
+        const opening = more.getAttribute('aria-expanded') !== 'true';
+        more.setAttribute('aria-expanded', String(opening));
+        if (opening) {
+          panel.scrollTop = 0;
+          panel.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+        }
       });
       more.classList.add('pb-more');
       more.setAttribute('aria-expanded', 'false');
@@ -508,6 +515,11 @@ export class DefaultReaderUI implements PaivaBookUIController {
     if (!panel) return;
     const width = this.host?.clientWidth || Infinity;
     if (this.moreBtn && getComputedStyle(this.moreBtn).display === 'none') this.closeTools();
+    const available = this.host?.clientHeight;
+    if (available) {
+      const room = available - toolbar.offsetHeight - 48;
+      panel.style.maxBlockSize = `${Math.max(44, room)}px`;
+    }
 
     // Move the existing controls so their state and handlers survive a resize.
     const start = toolbar.querySelector<HTMLElement>('[data-pb-brand-slot="start"]');
@@ -763,6 +775,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
         return btn;
       }
       case 'fullscreen': {
+        if (!this.host?.requestFullscreen || document.fullscreenEnabled === false) return null;
         const btn = this.makeIconButton(UI_ICONS.fullscreen, locale.enterFullscreen, () => {
           this.toggleFullscreen();
         });
@@ -1646,9 +1659,9 @@ export class DefaultReaderUI implements PaivaBookUIController {
   private toggleFullscreen(): void {
     if (!this.host || typeof document === 'undefined') return;
     if (this.getFullscreenElement() === this.host) {
-      void document.exitFullscreen?.();
+      void document.exitFullscreen?.().catch(() => this.syncButtons());
     } else {
-      void this.host.requestFullscreen?.();
+      void this.host.requestFullscreen?.().catch(() => this.syncButtons());
     }
   }
 
@@ -1669,7 +1682,8 @@ export class DefaultReaderUI implements PaivaBookUIController {
       return;
     }
     const pos = this.options.toolbar?.position ?? 'bottom';
-    const margin = this.options.toolbar?.variant === 'docked' ? 0 : 16;
+    const offset = parseFloat(getComputedStyle(this.toolbarEl)[pos]);
+    const margin = Number.isFinite(offset) ? offset : this.options.toolbar?.variant === 'docked' ? 0 : 16;
     const inset = Math.round(rectHeight + margin + 8);
     this.book.setStageInset(pos === 'top' ? { top: inset } : { bottom: inset });
   }
@@ -1690,7 +1704,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
         if (!this.toolbarEl) return;
         const hovered = this.toolbarEl.matches(':hover');
         const focused = this.toolbarEl.matches(':focus-within');
-        if (!hovered && !focused && !this.openDrawer) {
+        if (!hovered && !focused && !this.openDrawer && this.moreBtn?.getAttribute('aria-expanded') !== 'true') {
           this.closeTools();
           this.toolbarEl.setAttribute('data-pb-hidden', 'true');
           this.syncToolbarInset();

@@ -43,8 +43,12 @@ export class PageTextLayer {
     this.zoom = zoom;
     if (!this.active) return;
     this.root.style.fontSize = `${1.125 * zoom}rem`;
-    this.root.style.padding = [inset.top, inset.right, inset.bottom, inset.left]
-      .map(value => `${(value ?? 0) + 22}px`).join(' ');
+    // A solid frame keeps scrolled lines from peeking out beneath floating controls.
+    this.root.style.padding = '22px';
+    this.root.style.borderStyle = 'solid';
+    this.root.style.borderColor = 'var(--pb-surface,var(--_pb-surface,Canvas))';
+    this.root.style.borderWidth = [inset.top, inset.right, inset.bottom, inset.left]
+      .map(value => `${Math.max(0, value ?? 0)}px`).join(' ');
   }
 
   setLocale(locale: PaivaBookLocale): void {

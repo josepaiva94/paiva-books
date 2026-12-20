@@ -212,6 +212,8 @@ The default toolbar adapts to the reader's width. At 1100 CSS pixels or less, **
 
 The default contents button appears when the source provides `getOutline`, when a table of contents slot is present or when `toc.enabled` is explicitly true. A custom `toolbar.items` list or toolbar slot keeps its own layout. The progress control announces the visible page numbers, starting at one.
 
+The default **More controls** menu uses the translated toolbar labels. On opening, focus moves to its first available button. Escape returns focus to the trigger. Short readers can scroll the menu independently. On phones, use `viewport-fit=cover` to let the safe-area insets position floating controls around system UI. Unsupported fullscreen controls are omitted.
+
 All UI sections expose CSS Shadow DOM parts (`part="ui"`, `part="toolbar"`, `part="progress"`, `part="toc"`, `part="thumbnails"`, `part="splash"`, `part="bookplate"`, `part="brand"`, `part="error"`, `part="empty"`).
 
 ---

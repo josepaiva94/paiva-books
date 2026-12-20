@@ -66,6 +66,8 @@ describe('DefaultReaderUI', () => {
       button.click();
       expect(button.getAttribute('aria-pressed')).toBe('true');
       expect(document.activeElement).toBe(section);
+      book.setStageInset({ bottom: 84 });
+      expect(section.style.borderBottomWidth).toBe('84px');
       await book.next();
       finish({ blocks: [{ text: 'Cover' }] });
       await vi.waitFor(() => expect(section.querySelectorAll('h2')).toHaveLength(2));
@@ -133,11 +135,16 @@ describe('DefaultReaderUI', () => {
       const toc = panel.querySelector<HTMLButtonElement>('[aria-label="Table of contents"]')!;
       const sound = panel.querySelector<HTMLButtonElement>('[aria-label="Unmute page turn sound"]')!;
       expect(more.getAttribute('aria-controls')).toBe(panel.id);
+      expect(panel.getAttribute('role')).toBe('group');
+      expect(panel.getAttribute('aria-label')).toBe('Reader options');
       expect(panel.querySelector('[aria-label="Search book"]')).toBeTruthy();
       expect(panel.querySelector('[aria-label="Bookmark this spread"]')).toBeTruthy();
       expect(host.querySelector('.pb-progress-range')?.getAttribute('aria-valuetext')).toBe('Page 1 of 6');
+      panel.scrollTop = 90;
       more.click();
       expect(more.getAttribute('aria-expanded')).toBe('true');
+      expect(panel.scrollTop).toBe(0);
+      expect(document.activeElement).toBe(toc);
       sound.click();
       expect(book.getState().soundEnabled).toBe(true);
       toc.click();
