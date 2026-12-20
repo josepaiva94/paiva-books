@@ -1,6 +1,6 @@
 {
   "name": "@paiva-books/react",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "React components and hooks for the PaivaBooks 3D flipbook reader.",
   "keywords": ["flipbook", "ebook", "pdf", "page-turn", "react", "react-dom"],
   "license": "MIT",
