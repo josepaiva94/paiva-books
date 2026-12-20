@@ -33,6 +33,8 @@ book.setSound({ volume: 0.4, muted: false });
 
 If any custom audio URL fails to fetch or decode, `AudioController` falls back silently to procedural Web Audio synthesis.
 
+The sound control can turn sound back on after a reader starts with `enabled: false`. It preserves the configured volume. A host that needs to keep the reader silent can omit the sound button from a custom toolbar.
+
 ---
 
 ## 2. Physics Configuration (`physics`)

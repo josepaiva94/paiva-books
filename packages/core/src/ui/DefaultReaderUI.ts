@@ -17,19 +17,22 @@ let uiInstanceCounter = 0;
 const DEFAULT_TOOLBAR_ITEMS: ToolbarItemConfig[] = [
   'brand',
   'toc',
-  'thumbnails',
   'search',
+  'thumbnails',
   'divider',
   'prev',
   'page-counter',
   'next',
   'progress',
   'spacer',
+  'bookmark',
+];
+
+const DEFAULT_TOOLS: BuiltinToolbarItemId[] = [
   'zoom-out',
   'zoom-reset',
   'zoom-in',
   'spread-mode',
-  'bookmark',
   'sound',
   'fullscreen',
   'download',
@@ -84,6 +87,9 @@ export class DefaultReaderUI implements PaivaBookUIController {
   private book: PaivaBookInstance | null = null;
   private root: HTMLDivElement | null = null;
   private toolbarEl: HTMLDivElement | null = null;
+  private renderedLocale: Readonly<PaivaBookLocale> | null = null;
+  private moreBtn: HTMLButtonElement | null = null;
+  private toolsPanel: HTMLDivElement | null = null;
   private cornerBrandEl: HTMLDivElement | null = null;
   private tocDrawer: HTMLElement | null = null;
   private thumbsDrawer: HTMLElement | null = null;
@@ -135,9 +141,10 @@ export class DefaultReaderUI implements PaivaBookUIController {
 
   private readonly handleHostPointerDown = (e: PointerEvent) => {
     this.showToolbarTemporarily();
-    if (!this.openDrawer) return;
     const target = e.target as Node | null;
     if (!target) return;
+    if (!this.toolsPanel?.contains(target) && !this.moreBtn?.contains(target)) this.closeTools();
+    if (!this.openDrawer) return;
 
     const activeDrawer =
       this.openDrawer === 'toc'
@@ -161,9 +168,8 @@ export class DefaultReaderUI implements PaivaBookUIController {
   };
 
   private readonly handleKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && this.openDrawer) {
+    if (e.key === 'Escape' && this.handleEscape()) {
       e.stopPropagation();
-      this.handleEscape();
     }
   };
 
@@ -173,12 +179,15 @@ export class DefaultReaderUI implements PaivaBookUIController {
   }
 
   handleEscape(): boolean {
+    if (this.moreBtn?.getAttribute('aria-expanded') === 'true') {
+      this.closeTools();
+      this.moreBtn.focus();
+      return true;
+    }
     if (!this.openDrawer) return false;
     const prevDrawer = this.openDrawer;
     this.closeDrawers();
-    if (prevDrawer === 'toc') this.tocBtn?.focus();
-    else if (prevDrawer === 'thumbnails') this.thumbsBtn?.focus();
-    else if (prevDrawer === 'search') this.searchBtn?.focus();
+    this.focusDrawerTrigger(prevDrawer);
     return true;
   }
 
@@ -187,10 +196,6 @@ export class DefaultReaderUI implements PaivaBookUIController {
     this.host = host;
     this.book = book;
     this.lastWatermarkSignature = this.serializeWatermark(book.getBranding().watermark);
-
-    if (!host.style.position) {
-      host.style.position = 'relative';
-    }
 
     const root = document.createElement('div');
     root.className = 'pb-ui-root';
@@ -220,7 +225,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
         this.syncAll();
       }),
       book.on('zoomChange', () => this.syncButtons()),
-      book.on('modeChange', () => this.syncButtons()),
+      book.on('modeChange', () => this.syncAll()),
       book.on('bookmarkChange', () => this.syncAll()),
       book.on('themeChange', () => {
         this.renderBrandLogo();
@@ -265,7 +270,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
 
   update(patch: Partial<PaivaBookUIOptions>): void {
     if (!this.root || !this.book) return;
-    if (Object.keys(patch).length > 0) {
+    if (Object.keys(patch).length > 0 || this.renderedLocale !== this.book.getLocale()) {
       Object.assign(this.options, patch);
       this.tocLoaded = false;
       this.thumbsBuilt = false;
@@ -295,6 +300,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
 
   private buildChrome(): void {
     if (!this.root || !this.book) return;
+    this.renderedLocale = this.book.getLocale();
     this.clearSlotCleanups();
     this.thumbObserver?.disconnect();
     this.thumbObserver = null;
@@ -303,6 +309,9 @@ export class DefaultReaderUI implements PaivaBookUIController {
     this.root.replaceChildren();
 
     this.toolbarEl = null;
+    this.moreBtn = null;
+    this.toolsPanel = null;
+    this.openDrawer = null;
     this.cornerBrandEl = null;
     this.tocDrawer = null;
     this.thumbsDrawer = null;
@@ -402,6 +411,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
       if (typeof ResizeObserver !== 'undefined') {
         this.toolbarResizeObserver = new ResizeObserver(() => this.syncToolbarInset());
         this.toolbarResizeObserver.observe(toolbarHost);
+        if (this.toolsPanel) this.toolbarResizeObserver.observe(this.root);
       }
     } else {
       this.book.setStageInset({});
@@ -430,6 +440,8 @@ export class DefaultReaderUI implements PaivaBookUIController {
     const locale = this.book.getLocale();
     const branding = this.book.getBranding();
     const items = this.options.toolbar?.items ?? DEFAULT_TOOLBAR_ITEMS;
+    const useDefault = items === DEFAULT_TOOLBAR_ITEMS;
+    if (useDefault) toolbar.dataset.pbDefault = '';
 
     for (const item of items) {
       if (typeof item !== 'string') {
@@ -460,9 +472,65 @@ export class DefaultReaderUI implements PaivaBookUIController {
         continue;
       }
 
+      if (useDefault && item === 'toc' && !this.options.toc?.enabled &&
+          !this.options.slots?.toc && !this.book.getSource().getOutline) continue;
       const node = this.createBuiltinItem(item, locale, branding);
       if (node) toolbar.appendChild(node);
     }
+
+    if (useDefault) {
+      // Reuse the same buttons at every width, including their live toggle states.
+      const panel = document.createElement('div');
+      panel.id = `pb-tools-${this.instanceId}`;
+      panel.className = 'pb-tools';
+      const more = this.makeIconButton(UI_ICONS.more, locale.moreControls ?? 'More controls', () => {
+        this.closeDrawers();
+        more.setAttribute('aria-expanded', String(more.getAttribute('aria-expanded') !== 'true'));
+      });
+      more.classList.add('pb-more');
+      more.setAttribute('aria-expanded', 'false');
+      more.setAttribute('aria-controls', panel.id);
+      this.moreBtn = more;
+      this.toolsPanel = panel;
+      for (const id of DEFAULT_TOOLS) {
+        const button = this.createBuiltinItem(id, locale, branding);
+        if (button) panel.appendChild(button);
+      }
+      toolbar.append(more, panel);
+    }
+  }
+
+  private fitToolbar(toolbar: HTMLElement): void {
+    const panel = this.toolsPanel;
+    if (!panel) return;
+    const width = this.host?.clientWidth || Infinity;
+    if (this.moreBtn && getComputedStyle(this.moreBtn).display === 'none') this.closeTools();
+
+    // Move the existing controls so their state and handlers survive a resize.
+    const start = toolbar.querySelector<HTMLElement>('[data-pb-brand-slot="start"]');
+    const end = toolbar.querySelector<HTMLElement>('[data-pb-brand-slot="end"]');
+    const first = width <= 540 ? panel : toolbar;
+    if (start && start.parentElement !== first) {
+      first.prepend(...[start, this.tocBtn, this.searchBtn].filter((el): el is HTMLElement => !!el));
+    }
+    if (end && end.parentElement !== first) first.append(end);
+    const bookmarkParent = width <= 360 ? panel : toolbar;
+    if (this.bookmarkBtn && this.bookmarkBtn.parentElement !== bookmarkParent) {
+      bookmarkParent.insertBefore(this.bookmarkBtn, bookmarkParent === panel ? null : this.moreBtn);
+    }
+  }
+
+  private focusDrawerTrigger(kind: 'toc' | 'thumbnails' | 'search'): void {
+    const trigger = kind === 'toc' ? this.tocBtn : kind === 'search' ? this.searchBtn : this.thumbsBtn;
+    if (this.toolsPanel?.contains(trigger)) {
+      this.moreBtn?.focus();
+    } else {
+      trigger?.focus();
+    }
+  }
+
+  private closeTools(): void {
+    this.moreBtn?.setAttribute('aria-expanded', 'false');
   }
 
   private createBuiltinItem(
@@ -671,7 +739,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
       case 'sound': {
         const btn = this.makeIconButton(UI_ICONS.soundOn, locale.muteSound, () => {
           const enabled = book.getState().soundEnabled;
-          book.setSound({ muted: enabled });
+          book.setSound(enabled ? { muted: true } : { enabled: true, muted: false });
           this.syncButtons();
         });
         this.soundBtn = btn;
@@ -770,9 +838,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
     const closeLabel = `${this.book?.getLocale().close ?? 'Close'} ${title}`;
     const closeBtn = this.makeIconButton(UI_ICONS.close, closeLabel, () => {
       this.closeDrawers();
-      if (kind === 'toc') this.tocBtn?.focus();
-      else if (kind === 'thumbnails') this.thumbsBtn?.focus();
-      else this.searchBtn?.focus();
+      this.focusDrawerTrigger(kind);
     });
 
     header.append(heading, closeBtn);
@@ -784,6 +850,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
   }
 
   private toggleDrawer(kind: 'toc' | 'thumbnails' | 'search'): void {
+    this.closeTools();
     if (this.openDrawer === kind) {
       this.closeDrawers();
       return;
@@ -842,6 +909,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
       items = [];
     }
 
+    if (!this.book || !this.tocDrawer?.contains(body)) return;
     if (this.book.getState().ready) {
       this.tocLoaded = true;
     }
@@ -1489,6 +1557,9 @@ export class DefaultReaderUI implements PaivaBookUIController {
     if (this.progressInput) {
       this.progressInput.max = String(Math.max(0, totalSpreads - 1));
       this.progressInput.value = String(currentSpread.spreadIndex);
+      this.progressInput.setAttribute('aria-valuetext', locale.pageAnnouncement(
+        state.visiblePages.map((index) => index + 1), state.pageCount,
+      ));
     }
 
     const atStart = state.currentPage <= 0;
@@ -1573,6 +1644,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
       this.book.setStageInset({});
       return;
     }
+    this.fitToolbar(this.toolbarEl);
     const rectHeight = this.toolbarEl.getBoundingClientRect().height || this.toolbarEl.offsetHeight || 0;
     if (rectHeight <= 0) {
       this.book.setStageInset({});
@@ -1601,6 +1673,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
         const hovered = this.toolbarEl.matches(':hover');
         const focused = this.toolbarEl.matches(':focus-within');
         if (!hovered && !focused && !this.openDrawer) {
+          this.closeTools();
           this.toolbarEl.setAttribute('data-pb-hidden', 'true');
           this.syncToolbarInset();
         }
@@ -1671,6 +1744,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
     }
     this.host = null;
     this.book = null;
+    this.renderedLocale = null;
   }
 }
 

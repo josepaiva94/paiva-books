@@ -208,6 +208,10 @@ const book = new PaivaBook(container, {
 });
 ```
 
+The default toolbar adapts to the reader's width. At 1100 CSS pixels or less, **More controls** holds zoom, view mode, sound, fullscreen and any publishing actions. At 540 pixels or less it also holds the brand, contents and search, and at 360 pixels or less the bookmark moves there too. Escape closes the panel and returns focus to its button. Set `locale.moreControls` to translate the button. Calling `setLocale()` refreshes the control and drawer labels.
+
+The default contents button appears when the source provides `getOutline`, when a table of contents slot is present or when `toc.enabled` is explicitly true. A custom `toolbar.items` list or toolbar slot keeps its own layout. The progress control announces the visible page numbers, starting at one.
+
 All UI sections expose CSS Shadow DOM parts (`part="ui"`, `part="toolbar"`, `part="progress"`, `part="toc"`, `part="thumbnails"`, `part="splash"`, `part="bookplate"`, `part="brand"`, `part="error"`, `part="empty"`).
 
 ---

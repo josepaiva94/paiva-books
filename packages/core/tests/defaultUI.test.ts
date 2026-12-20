@@ -35,6 +35,75 @@ function createUiTestSource(pageCount = 6): PageSource {
 }
 
 describe('DefaultReaderUI', () => {
+  it('respects a stage positioned by the host stylesheet with and without the toolbar', () => {
+    const style = document.createElement('style');
+    style.textContent = '.book-stage { position: absolute; inset: 0 }';
+    const stage = document.createElement('div');
+    stage.className = 'book-stage';
+    document.head.append(style);
+    document.body.append(stage);
+    const book = new PaivaBook(stage, { source: createUiTestSource() });
+    try {
+      expect(getComputedStyle(stage).position).toBe('absolute');
+      book.setUI(createDefaultUI());
+      expect(getComputedStyle(stage).position).toBe('absolute');
+      expect(stage.style.position).toBe('');
+    } finally {
+      book.destroy();
+      stage.remove();
+      style.remove();
+    }
+  });
+
+  it('keeps controls live across phone and desktop layouts and returns focus on Escape', async () => {
+    const host = document.createElement('div');
+    let width = 320;
+    Object.defineProperty(host, 'clientWidth', { get: () => width });
+    Object.defineProperty(host, 'clientHeight', { value: 640 });
+    document.body.append(host);
+    const ui = createDefaultUI();
+    const book = new PaivaBook(host, {
+      source: { ...createUiTestSource(), searchText: async () => [] },
+      ui,
+      sound: { enabled: false },
+      locale: { moreControls: 'Reader options' },
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      const more = host.querySelector<HTMLButtonElement>('[aria-label="Reader options"]')!;
+      const panel = host.querySelector<HTMLElement>('.pb-tools')!;
+      const toc = panel.querySelector<HTMLButtonElement>('[aria-label="Table of contents"]')!;
+      const sound = panel.querySelector<HTMLButtonElement>('[aria-label="Unmute page turn sound"]')!;
+      expect(more.getAttribute('aria-controls')).toBe(panel.id);
+      expect(panel.querySelector('[aria-label="Search book"]')).toBeTruthy();
+      expect(panel.querySelector('[aria-label="Bookmark this spread"]')).toBeTruthy();
+      expect(host.querySelector('.pb-progress-range')?.getAttribute('aria-valuetext')).toBe('Page 1 of 6');
+      more.click();
+      expect(more.getAttribute('aria-expanded')).toBe('true');
+      sound.click();
+      expect(book.getState().soundEnabled).toBe(true);
+      toc.click();
+      expect(more.getAttribute('aria-expanded')).toBe('false');
+      expect(ui.handleEscape?.()).toBe(true);
+      expect(document.activeElement).toBe(more);
+      more.click();
+      host.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      expect(more.getAttribute('aria-expanded')).toBe('false');
+
+      width = 1200;
+      ui.update?.({});
+      expect(toc.parentElement).toBe(host.querySelector('.pb-toolbar'));
+      expect(host.querySelector('[aria-label="Mute page turn sound"]')).toBe(sound);
+      expect(host.querySelectorAll('button[aria-label="Table of contents"]')).toHaveLength(1);
+      book.setLocale({ moreControls: 'More options', nextPage: 'Turn forward' });
+      expect(host.querySelector('.pb-more')?.getAttribute('aria-label')).toBe('More options');
+      expect(host.querySelector('.pb-toolbar [aria-label="Turn forward"]')).toBeTruthy();
+    } finally {
+      book.destroy();
+      host.remove();
+    }
+  });
+
   it('renders customizable white-label toolbar, handles custom actions, jump input, scrubber, TOC/thumbnails drawers, and cleans up', async () => {
     const container = document.createElement('div');
     Object.defineProperty(container, 'clientWidth', { value: 1024 });
