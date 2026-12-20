@@ -15,6 +15,7 @@ export interface GestureControllerOptions {
   pinchZoom?: boolean;
   wheelZoom?: boolean;
   doubleTapZoom?: boolean;
+  prefersReducedMotion?: () => boolean;
   onNext?: () => void;
   onPrev?: () => void;
   onZoomChange?: (zoom: number, panX: number, panY: number) => void;
@@ -41,6 +42,8 @@ interface PendingFlip {
 const INTERACTIVE_OVERLAY_SELECTOR =
   'a, button, input, textarea, select, option, label, [contenteditable="true"], [role="button"], [data-pb-interactive]';
 
+const DOUBLE_TAP_MS = 280;
+
 function clamp(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));
 }
@@ -57,6 +60,7 @@ export class GestureController {
   private pinchZoom: boolean;
   private wheelZoom: boolean;
   private doubleTapZoom: boolean;
+  private readonly prefersReducedMotion?: () => boolean;
 
   private readonly onNext?: () => void;
   private readonly onPrev?: () => void;
@@ -69,6 +73,7 @@ export class GestureController {
   private readonly activePointers = new Map<number, PointerSample>();
   private mode: 'none' | 'pending-flip' | 'flip' | 'pan' | 'swipe' | 'pinch' = 'none';
   private pendingFlip: PendingFlip | null = null;
+  private tapDirection: FlipDirection | null = null;
   private activeSinglePointerId: number | null = null;
   private dragDirection: FlipDirection = 'forward';
 
@@ -92,7 +97,7 @@ export class GestureController {
   private pinchStartMidX = 0;
   private pinchStartMidY = 0;
 
-  private lastTapTime = 0;
+  private lastTapTime = -Infinity;
   private lastTapX = 0;
   private lastTapY = 0;
   private pendingTapTimer: ReturnType<typeof setTimeout> | null = null;
@@ -112,6 +117,26 @@ export class GestureController {
     return direction === 'forward'
       ? spread.spreadIndex + 1 < spread.totalSpreads
       : spread.spreadIndex > 0;
+  }
+
+  /** Use the projected paper, including a small allowance for the board overhang. */
+  private edgeAt(hit: Vector3 | null, width: number, height: number): FlipDirection | null {
+    if (!hit || Math.abs(hit.z) > height * 0.56) return null;
+    const { minX, maxX } = this.getActiveBookBounds(width);
+    const right = hit.x >= maxX - width * 0.34 && hit.x <= maxX + width * 0.1;
+    const left = hit.x <= minX + width * 0.34 && hit.x >= minX - width * 0.1;
+    if (!left && !right) return null;
+    const direction = right === (this.stateModel.getDirection() === 'ltr') ? 'forward' : 'backward';
+    return this.canStepDirection(direction) ? direction : null;
+  }
+
+  private startsOnRight(direction: FlipDirection): boolean {
+    return (direction === 'forward') === (this.stateModel.getDirection() === 'ltr');
+  }
+
+  private initialProgress(direction: FlipDirection): number {
+    // In single view the previous leaf enters at the spine, in either reading direction.
+    return this.stateModel.getMode() === 'single' && direction === 'backward' ? 0.48 : 0.02;
   }
 
   private readonly handlePointerDown = (e: PointerEvent) => {
@@ -140,23 +165,14 @@ export class GestureController {
     );
 
     const { width: pageW, height: pageH } = this.bookRig.getPageDimensions();
-    const { minX, maxX } = this.getActiveBookBounds(pageW);
-    const edgeGrabZone = pageW * 0.34;
-    const withinBookZ = hit ? Math.abs(hit.z) <= pageH * 0.62 : false;
-    const nearRightEdge = hit
-      ? hit.x >= maxX - edgeGrabZone && hit.x <= maxX + pageW * 0.15
-      : false;
-    const nearLeftEdge = hit
-      ? hit.x <= minX + edgeGrabZone && hit.x >= minX - pageW * 0.15
-      : false;
-    const inEdgeGrabZone = withinBookZ && (nearRightEdge || nearLeftEdge);
+    const edge = this.edgeAt(hit, pageW, pageH);
 
     // Let desktop users select text inside HTML overlays when not grabbing a page corner/edge or panning
     if (
       this.activePointers.size === 0 &&
       e.pointerType === 'mouse' &&
       target?.closest?.('[data-pb-resting-overlay]') &&
-      !inEdgeGrabZone &&
+      !edge &&
       this.cameraRig.getZoom() <= 1.05
     ) {
       return;
@@ -171,12 +187,12 @@ export class GestureController {
     }
 
     if (this.activePointers.size === 2 && this.pinchZoom) {
+      this.clearPendingTap();
       if (this.mode === 'flip') {
-        this.bookRig.releaseDrag(0);
+        this.bookRig.cancelDrag();
       }
       this.pendingFlip = null;
       this.clearHoverPeel();
-      this.clearPendingTap();
       const pts = [...this.activePointers.values()];
       const p1 = pts[0]!;
       const p2 = pts[1]!;
@@ -205,6 +221,7 @@ export class GestureController {
     this.lastSampleTime = this.startTime;
     this.filteredVelocity = 0;
     this.pendingFlip = null;
+    this.tapDirection = edge;
 
     if (!hit) {
       this.mode = this.cameraRig.getZoom() > 1.05 ? 'pan' : 'swipe';
@@ -219,7 +236,7 @@ export class GestureController {
 
     if (
       this.cameraRig.getZoom() > 1.05 &&
-      (!inEdgeGrabZone || !this.dragToFlip)
+      (!edge || !this.dragToFlip || this.prefersReducedMotion?.())
     ) {
       this.mode = 'pan';
       const pan = this.cameraRig.getPan();
@@ -229,37 +246,18 @@ export class GestureController {
       return;
     }
 
-    if (this.dragToFlip && inEdgeGrabZone) {
-      const isRtl = this.stateModel.getDirection() === 'rtl';
-      const direction: FlipDirection = nearRightEdge
-        ? isRtl
-          ? 'backward'
-          : 'forward'
-        : isRtl
-          ? 'forward'
-          : 'backward';
-
-      if (this.canStepDirection(direction)) {
-        const corner = this.classifyCorner(hit.z, pageH, nearRightEdge);
-        const isSingle = this.stateModel.getMode() === 'single';
-        const startsOppositeSide =
-          isSingle &&
-          ((!isRtl && direction === 'backward') || (isRtl && direction === 'forward'));
-        const initialProgress = startsOppositeSide ? 0.48 : 0.02;
-
-        this.mode = 'pending-flip';
-        this.dragDirection = direction;
-        this.lastProgress = initialProgress;
-        this.pendingFlip = {
-          direction,
-          corner,
-          initialProgress,
-          minX,
-          maxX,
-          pageH,
-        };
-        return;
-      }
+    if (this.dragToFlip && edge && !this.prefersReducedMotion?.()) {
+      this.mode = 'pending-flip';
+      this.dragDirection = edge;
+      this.lastProgress = this.initialProgress(edge);
+      this.pendingFlip = {
+        direction: edge,
+        corner: this.classifyCorner(hit.z, pageH, this.startsOnRight(edge)),
+        initialProgress: this.lastProgress,
+        ...this.getActiveBookBounds(pageW),
+        pageH,
+      };
+      return;
     }
 
     this.mode = 'swipe';
@@ -313,6 +311,7 @@ export class GestureController {
       if (this.maxMoveDist < 6) return;
       const pending = this.pendingFlip;
       this.pendingFlip = null;
+      this.clearPendingTap();
       this.clearHoverPeel();
       const rect = this.canvas.getBoundingClientRect();
       this.captureScreenDragMetrics(rect, pending.minX, pending.maxX, pending.pageH);
@@ -333,18 +332,9 @@ export class GestureController {
 
     if (this.mode !== 'flip') return;
 
-    const isRtl = this.stateModel.getDirection() === 'rtl';
-    const startsOnRight =
-      (!isRtl && this.dragDirection === 'forward') ||
-      (isRtl && this.dragDirection === 'backward');
-
-    const deltaX = e.clientX - this.startClientX;
-    const baseProgress = this.stateModel.getMode() === 'single' &&
-      ((!isRtl && this.dragDirection === 'backward') || (isRtl && this.dragDirection === 'forward'))
-      ? 0.48
-      : 0.02;
+    const baseProgress = this.initialProgress(this.dragDirection);
     const progress = clamp(
-      baseProgress + (startsOnRight ? -deltaX : deltaX) / this.dragSpanPx,
+      baseProgress + (this.startsOnRight(this.dragDirection) ? -dx : dx) / this.dragSpanPx,
       0.01,
       0.99,
     );
@@ -385,7 +375,8 @@ export class GestureController {
       if (wasTap && this.tapEdgesToFlip) {
         this.bookRig.releaseDrag(2.5);
       } else {
-        this.bookRig.releaseDrag(this.filteredVelocity);
+        // A held page has lost the momentum of the last pointer sample.
+        this.bookRig.releaseDrag(now - this.lastSampleTime > 90 ? 0 : this.filteredVelocity);
       }
       this.setCursor('');
     } else if (this.mode === 'pan' && !wasTap) {
@@ -423,12 +414,12 @@ export class GestureController {
 
         const isDoubleTap =
           this.doubleTapZoom &&
-          now - this.lastTapTime < 300 &&
+          now - this.lastTapTime < DOUBLE_TAP_MS &&
           Math.hypot(e.clientX - this.lastTapX, e.clientY - this.lastTapY) < 28;
 
         if (isDoubleTap) {
           this.clearPendingTap();
-          this.lastTapTime = 0;
+          this.lastTapTime = -Infinity;
           const targetZoom = this.cameraRig.getZoom() > 1.15 ? 1 : 2;
           const rect = this.canvas.getBoundingClientRect();
           const hit = this.cameraRig.screenToBookPlane(
@@ -452,21 +443,8 @@ export class GestureController {
           this.lastTapX = e.clientX;
           this.lastTapY = e.clientY;
 
-          if (this.tapEdgesToFlip && this.cameraRig.getZoom() <= 1.05) {
-            const rect = this.canvas.getBoundingClientRect();
-            const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
-            const triggerEdge =
-              relX > 0.72
-                ? () => {
-                    if (isRtl) this.onPrev?.();
-                    else this.onNext?.();
-                  }
-                : relX < 0.28
-                  ? () => {
-                      if (isRtl) this.onNext?.();
-                      else this.onPrev?.();
-                    }
-                  : null;
+          if (this.tapEdgesToFlip && this.tapDirection && this.cameraRig.getZoom() <= 1.05) {
+            const triggerEdge = this.tapDirection === 'forward' ? this.onNext : this.onPrev;
 
             if (triggerEdge) {
               this.clearPendingTap();
@@ -474,7 +452,7 @@ export class GestureController {
                 this.pendingTapTimer = setTimeout(() => {
                   this.pendingTapTimer = null;
                   triggerEdge();
-                }, 210);
+                }, DOUBLE_TAP_MS);
               } else {
                 triggerEdge();
               }
@@ -497,7 +475,7 @@ export class GestureController {
 
     if (e.pointerId === this.activeSinglePointerId) {
       if (this.mode === 'flip') {
-        this.bookRig.releaseDrag(0);
+        this.bookRig.cancelDrag();
       }
       this.pendingFlip = null;
       this.activeSinglePointerId = null;
@@ -567,6 +545,7 @@ export class GestureController {
     this.pinchZoom = options.pinchZoom ?? true;
     this.wheelZoom = options.wheelZoom ?? false;
     this.doubleTapZoom = options.doubleTapZoom ?? true;
+    this.prefersReducedMotion = options.prefersReducedMotion;
     this.onNext = options.onNext;
     this.onPrev = options.onPrev;
     this.onZoomChange = options.onZoomChange;
@@ -643,59 +622,25 @@ export class GestureController {
     );
 
     const { width: pageW, height: pageH } = this.bookRig.getPageDimensions();
-    const { minX, maxX } = this.getActiveBookBounds(pageW);
-    const edgeGrabZone = pageW * 0.34;
-    const withinBookZ = hit ? Math.abs(hit.z) <= pageH * 0.56 : false;
-    const nearRightEdge = hit
-      ? hit.x >= maxX - edgeGrabZone && hit.x <= maxX + pageW * 0.1
-      : false;
-    const nearLeftEdge = hit
-      ? hit.x <= minX + edgeGrabZone && hit.x >= minX - pageW * 0.1
-      : false;
-
-    const isRtl = this.stateModel.getDirection() === 'rtl';
-
-    if (this.dragToFlip && hit && withinBookZ && (nearRightEdge || nearLeftEdge)) {
-      const direction: FlipDirection = nearRightEdge
-        ? isRtl
-          ? 'backward'
-          : 'forward'
-        : isRtl
-          ? 'forward'
-          : 'backward';
-      if (this.canStepDirection(direction)) {
-        const corner = this.classifyCorner(hit.z, pageH, nearRightEdge);
-        this.setCursor('grab');
-        const key = `${direction}:${corner}`;
-        if (key !== this.lastHoverPeelKey) {
-          this.lastHoverPeelKey = key;
-          this.onHoverPeel?.(direction, corner);
-        }
-        return;
-      }
+    const direction = this.edgeAt(hit, pageW, pageH);
+    if (!hit || !direction) {
+      this.clearHoverPeel();
+      this.setCursor('');
+      return;
+    }
+    if (!this.dragToFlip || this.prefersReducedMotion?.()) {
+      this.clearHoverPeel();
+      this.setCursor(this.tapEdgesToFlip ? 'pointer' : '');
+      return;
     }
 
-    this.clearHoverPeel();
-
-    if (this.tapEdgesToFlip && rect.width > 0) {
-      const relX = (e.clientX - rect.left) / rect.width;
-      const edgeDir: FlipDirection | null =
-        relX > 0.72
-          ? isRtl
-            ? 'backward'
-            : 'forward'
-          : relX < 0.28
-            ? isRtl
-              ? 'forward'
-              : 'backward'
-            : null;
-      if (edgeDir && this.canStepDirection(edgeDir)) {
-        this.setCursor('pointer');
-        return;
-      }
+    const corner = this.classifyCorner(hit.z, pageH, this.startsOnRight(direction));
+    this.setCursor('grab');
+    const key = `${direction}:${corner}`;
+    if (key !== this.lastHoverPeelKey) {
+      this.lastHoverPeelKey = key;
+      this.onHoverPeel?.(direction, corner);
     }
-
-    this.setCursor('');
   }
 
   private isOverPeekingRibbon(clientX: number, clientY: number, rect: DOMRect): boolean {

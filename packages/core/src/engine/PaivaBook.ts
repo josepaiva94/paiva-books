@@ -153,9 +153,9 @@ export class PaivaBook implements PaivaBookInstance {
           this.bus.emit('flipProgress', payload);
         },
         onFlipEnd: (payload) => {
-          this.state = { ...this.state, isFlipping: false };
+          this.state = { ...this.state, isFlipping: this.bookRig.isFlipping() };
           this.triggerFlipEndAudio(payload);
-          if (!payload.completed) {
+          if (!payload.completed && !this.state.isFlipping) {
             this.restingOverlayManager?.setVisible(true);
           }
           this.sceneManager?.requestRender();
@@ -222,6 +222,8 @@ export class PaivaBook implements PaivaBookInstance {
         pinchZoom: options.interaction?.pinchZoom ?? true,
         wheelZoom: options.interaction?.wheelZoom ?? false,
         doubleTapZoom: options.interaction?.doubleTapZoom ?? true,
+        prefersReducedMotion: () =>
+          !this.sceneManager?.isWebGLAvailable() || !!this.keyboardA11y?.prefersReducedMotion(),
         onNext: () => {
           void this.next();
         },
@@ -795,6 +797,7 @@ export class PaivaBook implements PaivaBookInstance {
     this.sceneManager?.requestRender();
 
     if (!animate3D) {
+      this.cameraRig.update(0, this.bookRig.getFramingMetrics(), true);
       const currentSpread = this.stateModel.getSpreadInfo();
       if (this.state.currentPage !== currentSpread.canonicalPage) {
         this.handleSpreadSettled(currentSpread);

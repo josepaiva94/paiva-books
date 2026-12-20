@@ -53,3 +53,9 @@ Tune tactile page feel per publication type:
 - **Glossy Magazine:** `{ paperStiffness: 0.25, gravitySag: 0.3, springFrequency: 10.5 }`
 - **Hardcover Art Monograph:** `{ paperStiffness: 0.68, gravitySag: 0.1, damping: 0.88 }`
 - **Thick Paperback Novel:** `{ paperStiffness: 0.4, damping: 0.82, maxConcurrentFlips: 6 }`
+
+### Turning by hand
+
+The outer third of each page is the grab area. Desktop hover lifts the corner slightly. A held drag loses its flick velocity after 90 ms, so the final position determines whether the page lands or springs back. A cancelled pointer or the start of a pinch returns the sheet to its original side.
+
+Single taps on a page edge wait 280 ms when double-tap zoom is enabled. Set `interaction.doubleTapZoom` to `false` for immediate edge taps. Reading direction mirrors the turn and the keyboard arrows. Reduced motion keeps taps, swipes and keyboard navigation available and replaces the curl with a short crossfade.

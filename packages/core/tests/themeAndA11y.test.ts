@@ -176,6 +176,48 @@ describe('KeyboardA11y', () => {
 });
 
 describe('GestureController', () => {
+  it.each(['ltr', 'rtl'] as const)('uses the visible cover edge on a wide stage in %s, including with reduced motion', (direction) => {
+    const canvas = document.createElement('canvas');
+    vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1600, 600));
+    const stateModel = new BookStateModel({ pageCount: 6, direction });
+    const sign = direction === 'ltr' ? 1 : -1;
+    const cameraRig = {
+      getZoom: () => 1,
+      screenToBookPlane: (x: number) => ({ x: (x - 800) / 400 + sign * 0.5, z: 0 }),
+    } as unknown as CameraRig;
+    const beginDrag = vi.fn();
+    const bookRig = {
+      getPageDimensions: () => ({ width: 1, height: 1.4 }),
+      getActiveStackPlaneY: () => 0.05,
+      beginDrag,
+    } as unknown as BookRig;
+    const onNext = vi.fn();
+    const onHoverPeel = vi.fn();
+    const controller = new GestureController({
+      canvas, bookRig, cameraRig, stateModel, onNext, onHoverPeel,
+      doubleTapZoom: false,
+      prefersReducedMotion: () => true,
+    });
+    const pointer = (type: string, delta: number) => canvas.dispatchEvent(
+      new PointerEvent(type, { pointerType: 'mouse', pointerId: 1, clientX: 800 + sign * delta, clientY: 300 }),
+    );
+    pointer('pointerdown', 750);
+    pointer('pointerup', 750);
+    expect(onNext).not.toHaveBeenCalled();
+    pointer('pointermove', 160);
+    expect(canvas.style.cursor).toBe('pointer');
+    pointer('pointerdown', 160);
+    pointer('pointerup', 160);
+    expect(onNext).toHaveBeenCalledTimes(1);
+    pointer('pointerdown', 160);
+    pointer('pointermove', 20);
+    pointer('pointerup', 20);
+    expect(onNext).toHaveBeenCalledTimes(2);
+    expect(onHoverPeel).not.toHaveBeenCalled();
+    expect(beginDrag).not.toHaveBeenCalled();
+    controller.dispose();
+  });
+
   it('supports horizontal swipe (LTR & RTL), two-finger pinch-zoom, and double-tap zoom', () => {
     const canvas = document.createElement('canvas');
     vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
