@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LIGHTING_PRESETS, resolveTheme } from '../src/branding/themeDefaults';
 import { BookStateModel } from '../src/engine/BookState';
 import { BookRig } from '../src/renderer/BookRig';
+import { CameraRig } from '../src/renderer/CameraRig';
 import { CoverMesh } from '../src/renderer/CoverMesh';
 import { evaluatePageCurl } from '../src/renderer/curlMath';
 import { LightingRig } from '../src/renderer/LightingRig';
@@ -329,6 +330,96 @@ describe('CoverMesh & BookRig kinematics', () => {
       cover.dispose();
       stack.dispose();
     }
+  });
+
+  it('returns a cancelled drag to its original spread even beyond the midpoint', () => {
+    const state = new BookStateModel({ pageCount: 8, initialPage: 1 });
+    const rig = new BookRig(state);
+    expect(rig.beginDrag('forward', 'bottom-right')).toBe(true);
+    rig.updateDrag(0.8, 0.85, 2.5);
+    rig.cancelDrag();
+    expect(rig.getTargetSpreadIndex()).toBe(1);
+    for (let i = 0; i < 120; i++) rig.update(1 / 60);
+    expect(state.getCurrentPage()).toBe(1);
+    expect(rig.isDragging()).toBe(false);
+    rig.dispose();
+  });
+
+  it('cancels stale turns when the layout changes and disposes without settling', () => {
+    const state = new BookStateModel({ pageCount: 14, initialPage: 3 });
+    const onFlipEnd = vi.fn();
+    const onSpreadSettled = vi.fn();
+    const rig = new BookRig(state, 0.75, {}, {}, { onFlipEnd, onSpreadSettled });
+    rig.jumpToSpread(4, true);
+    expect(rig.isFlipping()).toBe(true);
+    state.setMode('single');
+    rig.syncStateConfiguration();
+    expect(rig.isFlipping()).toBe(false);
+    expect(rig.getTargetSpreadIndex()).toBe(3);
+    expect(onFlipEnd).toHaveBeenCalledTimes(2);
+    expect(onFlipEnd).toHaveBeenCalledWith(expect.objectContaining({ completed: false, currentPage: 3 }));
+    expect(rig.beginDrag('forward', 'bottom-right')).toBe(true);
+    rig.dispose();
+    expect(onFlipEnd).toHaveBeenCalledTimes(2);
+    expect(onSpreadSettled).not.toHaveBeenCalled();
+  });
+
+  it('fits a fully raised sheet above the toolbar and keeps its fore-edge within the board', () => {
+    const state = new BookStateModel({ pageCount: 20, initialPage: 3 });
+    const rig = new BookRig(state, 1 / pageHeight, { boardOverhang: 0.022 });
+    const camera = new CameraRig();
+    const metrics = rig.getFramingMetrics();
+    camera.setViewport(1360, 790);
+    camera.setStageInset({ bottom: 76 });
+    camera.update(0, metrics, true);
+    for (const z of [-pageHeight / 2, pageHeight / 2]) {
+      const tip = new THREE.Vector3(0, pageWidth + metrics.bookThickness, z).project(camera.camera);
+      const screenY = (1 - tip.y) * 790 / 2;
+      expect(screenY).toBeGreaterThan(0);
+      expect(screenY).toBeLessThan(790 - 76);
+    }
+    const block = rig.group.getObjectByName('rightBlock') as THREE.Mesh;
+    const edge = (block.material as THREE.Material[])[0]!;
+    const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' } as Parameters<
+      typeof edge.onBeforeCompile
+    >[0];
+    edge.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+    const fan = shader.uniforms.uFan!.value as THREE.Vector2;
+    expect(fan.x).toBeGreaterThan(0);
+    expect(fan.x * pageWidth).toBeLessThan(metrics.boardOverhang);
+    expect(fan.y * pageHeight).toBeCloseTo(fan.x * pageWidth);
+    rig.jumpToSpread(0, false);
+    expect(fan.length()).toBe(0);
+    rig.dispose();
+  });
+
+  it('grounds only the resting boards and releases both contact shadow resources', () => {
+    const state = new BookStateModel({ pageCount: 8, showCover: true });
+    const rig = new BookRig(state);
+    const lights = new LightingRig(resolveTheme({ preset: 'light' }));
+    const mesh = lights.group.getObjectByName('bookContactShadow') as THREE.Mesh<
+      THREE.PlaneGeometry, THREE.ShaderMaterial
+    >;
+    const geometryDispose = vi.spyOn(mesh.geometry, 'dispose');
+    const materialDispose = vi.spyOn(mesh.material, 'dispose');
+    const weights = () => {
+      lights.updateContactShadow(rig.getFramingMetrics());
+      return mesh.material.uniforms.weight!.value.toArray();
+    };
+    expect(weights()).toEqual([0, 1]);
+    rig.jumpToSpread(1, false);
+    expect(weights()).toEqual([1, 1]);
+    rig.jumpToSpread(4, false);
+    expect(weights()).toEqual([1, 0]);
+    state.setDirection('rtl');
+    rig.syncStateConfiguration();
+    expect(weights()).toEqual([0, 1]);
+    lights.applyTheme(resolveTheme({ lighting: { castShadows: false } }));
+    expect(mesh.visible).toBe(false);
+    lights.dispose();
+    expect(materialDispose).toHaveBeenCalledOnce();
+    expect(geometryDispose).toHaveBeenCalledOnce();
+    rig.dispose();
   });
 
   it('queues rapid multi-flips sequentially and supports smooth mid-turn reversal', () => {

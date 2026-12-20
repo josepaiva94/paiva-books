@@ -15,6 +15,8 @@ export interface PageCurlUniforms {
   uStackRightY: THREE.IUniform<number>;
   uMapFront: THREE.IUniform<THREE.Texture>;
   uMapBack: THREE.IUniform<THREE.Texture>;
+  uFrontTransform: THREE.IUniform<THREE.Matrix3>;
+  uBackTransform: THREE.IUniform<THREE.Matrix3>;
   uPaperTint: THREE.IUniform<THREE.Color>;
   uGrainIntensity: THREE.IUniform<number>;
   uGutterAO: THREE.IUniform<number>;
@@ -32,6 +34,18 @@ export function getFallbackPageTexture(): THREE.DataTexture {
     fallbackWhiteTexture.needsUpdate = true;
   }
   return fallbackWhiteTexture;
+}
+
+/** Match the texture transforms Three.js applies to the covers' built-in maps. */
+export function setPageMaps(
+  uniforms: PageCurlUniforms,
+  front: THREE.Texture | null,
+  back: THREE.Texture | null = null,
+): void {
+  uniforms.uMapFront.value = front ?? getFallbackPageTexture();
+  uniforms.uMapBack.value = back ?? getFallbackPageTexture();
+  uniforms.uFrontTransform.value = uniforms.uMapFront.value.matrix;
+  uniforms.uBackTransform.value = uniforms.uMapBack.value.matrix;
 }
 
 export function createSheetUnitGeometry(
@@ -73,6 +87,8 @@ export function createPageCurlUniforms(
     uStackRightY: { value: 0 },
     uMapFront: { value: fallback },
     uMapBack: { value: fallback },
+    uFrontTransform: { value: fallback.matrix },
+    uBackTransform: { value: fallback.matrix },
     uPaperTint: { value: new THREE.Color('#fcfaf5') },
     uGrainIntensity: { value: 0.15 },
     uGutterAO: { value: 0.35 },
@@ -81,7 +97,16 @@ export function createPageCurlUniforms(
   };
 }
 
+export const GUTTER_GLSL = /* glsl */ `
+float paivaGutter(float u, float height) {
+  float outer = 1.0 - u;
+  float arch = sin(3.14159265 * outer * outer * outer * outer);
+  return height * arch * arch * arch * arch;
+}
+`;
+
 const CURL_VERTEX_COMMON = /* glsl */ `
+${GUTTER_GLSL}
 uniform float uPageWidth;
 uniform float uPageHeight;
 uniform float uSpineRotation;
@@ -120,8 +145,7 @@ vec3 paivaEvaluateCurl(float u, float v) {
   float yc = r * cosT * (1.0 - cos(alpha));
   float zc = apexZ + s * R * (cosT * cosT + sinT * sinT * cos(alpha));
 
-  float sGutter = sin(3.14159265 * uc);
-  float yGutter = uGutterHeight * sGutter * sGutter * (1.0 - 0.55 * uc);
+  float yGutter = paivaGutter(uc, uGutterHeight);
 
   float rho = clamp(uSpineRotation, 0.0, 3.14159265);
   float cosR = cos(rho);
@@ -158,7 +182,7 @@ export function createPageCurlMaterial(
     side: THREE.DoubleSide,
   });
 
-  material.customProgramCacheKey = () => 'paiva-page-curl-physical-v5';
+  material.customProgramCacheKey = () => 'paiva-page-curl-physical-v7';
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -197,6 +221,8 @@ export function createPageCurlMaterial(
         #include <common>
         uniform sampler2D uMapFront;
         uniform sampler2D uMapBack;
+        uniform mat3 uFrontTransform;
+        uniform mat3 uBackTransform;
         uniform vec3 uPaperTint;
         uniform float uGrainIntensity;
         uniform float uGutterAO;
@@ -228,24 +254,22 @@ export function createPageCurlMaterial(
         #include <map_fragment>
         bool isRecto = gl_FrontFacing;
         vec2 sampleUv = vCurlUv;
-        vec4 pageTexel;
-        if (uSideSign > 0.0) {
-          pageTexel = isRecto
-            ? texture2D(uMapFront, sampleUv)
-            : texture2D(uMapBack, vec2(1.0 - sampleUv.x, sampleUv.y));
-        } else {
-          pageTexel = isRecto
-            ? texture2D(uMapFront, vec2(1.0 - sampleUv.x, sampleUv.y))
-            : texture2D(uMapBack, sampleUv);
-        }
+        vec3 printUv = vec3(sampleUv, 1.0);
+        if (isRecto != (uSideSign > 0.0)) printUv.x = 1.0 - printUv.x;
+        vec4 pageTexel = isRecto
+          ? texture2D(uMapFront, (uFrontTransform * printUv).xy)
+          : texture2D(uMapBack, (uBackTransform * printUv).xy);
         bool isCoverSide = (uCoverFace > 0.5 && isRecto) || (uCoverFace < -0.5 && !isRecto);
         if (isCoverSide) {
           diffuseColor.rgb *= pageTexel.rgb;
         } else {
           float n1 = paivaSmoothNoise(sampleUv * vec2(150.0, 210.0));
           float n2 = paivaSmoothNoise(sampleUv * vec2(320.0, 440.0));
-          float grain = ((n1 * 0.65 + n2 * 0.35) - 0.5) * 0.055 * uGrainIntensity;
-          float aoFactor = 1.0 - uGutterAO * exp(-sampleUv.x / 0.14) * (1.0 - 0.85 * sin(clamp(uSpineRotation, 0.0, 3.14159265)));
+          float grain = ((n1 * 0.65 + n2 * 0.35) - 0.5) * 0.16 * uGrainIntensity;
+          float u = sampleUv.x;
+          float fold = exp(-u / 0.012) + 1.32 * exp(-u / 0.081);
+          float lift = sin(clamp(uSpineRotation, 0.0, 3.14159265));
+          float aoFactor = 1.0 - min(0.91, uGutterAO * fold) * (1.0 - 0.85 * lift);
           diffuseColor.rgb *= pageTexel.rgb * uPaperTint * aoFactor * (1.0 + grain);
         }
         `,
@@ -294,7 +318,7 @@ export function createPageCurlDepthMaterial(
     side: THREE.DoubleSide,
   });
 
-  depthMaterial.customProgramCacheKey = () => 'paiva-page-curl-depth-v2';
+  depthMaterial.customProgramCacheKey = () => 'paiva-page-curl-depth-v3';
 
   depthMaterial.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);

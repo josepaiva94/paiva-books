@@ -415,21 +415,26 @@ export function createDeskSurfaceTexture(
   ctx.fillRect(0, 0, size, size);
 
   if (surface === 'wood') {
-    for (let y = 0; y < size; y += 2) {
-      const wave =
-        Math.sin(y * 0.032) * 0.45 +
-        Math.cos(y * 0.11 + Math.sin(y * 0.015) * 2.2) * 0.35 +
-        (hash2d(y, 19) - 0.5) * 0.35;
-      ctx.fillStyle = wave > 0 ? 'rgba(42, 24, 10, 0.07)' : 'rgba(255, 226, 185, 0.045)';
-      ctx.fillRect(0, y, size, 2);
+    // Periodic growth rings and fine pores. Vary the grain along the board
+    // without introducing a hard seam where the desk texture repeats.
+    const pixels = ctx.getImageData(0, 0, size, size);
+    const tau = Math.PI * 2;
+    for (let y = 0; y < size; y++) {
+      const v = tau * y / size;
+      for (let x = 0; x < size; x++) {
+        const u = tau * x / size;
+        const wave = v + 0.052 * Math.sin(u + 3 * v) + 0.016 * Math.sin(2 * u - 5 * v);
+        const ring = 12 * wave + 0.5 * Math.sin(8 * wave + u);
+        const fiber = Math.sin(137 * wave + 2 * Math.sin(3 * u + 8 * wave));
+        const grain = 1 + 0.05 * Math.sin(ring) + 0.035 * Math.cos(3 * ring)
+          + 0.046 * fiber + 0.12 * (hash2d(x, y) - 0.5) + 0.065 * Math.cos(4 * v + Math.sin(u));
+        const offset = (y * size + x) * 4;
+        for (let channel = offset; channel < offset + 3; channel++) {
+          pixels.data[channel] = pixels.data[channel]! * grain;
+        }
+      }
     }
-    for (let i = 0; i < 420; i++) {
-      const x = hash2d(i, 7) * size;
-      const y = hash2d(i, 11) * size;
-      const len = 18 + hash2d(i, 13) * 56;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(28, 16, 8, 0.05)' : 'rgba(255, 232, 200, 0.03)';
-      ctx.fillRect(x, y, len, 1);
-    }
+    ctx.putImageData(pixels, 0, 0);
   } else if (surface === 'slate') {
     for (let i = 0; i < 750; i++) {
       const x = hash2d(i, 1) * size;

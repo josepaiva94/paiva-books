@@ -4,7 +4,7 @@ import {
   createPageCurlMaterial,
   createPageCurlUniforms,
   createSheetUnitGeometry,
-  getFallbackPageTexture,
+  setPageMaps,
   type PageCurlUniforms,
 } from './shaders/pageCurl.glsl';
 import { createPageEdgeMaterial, type PageEdgeMaterialHandle } from './shaders/pageEdge.glsl';
@@ -167,12 +167,11 @@ export class PageStackMesh {
   }
 
   setTopPageTextures(leftTex: THREE.Texture | null, rightTex: THREE.Texture | null): void {
-    const fallback = getFallbackPageTexture();
-    this.leftTopUniforms.uMapFront.value = leftTex ?? fallback;
-    this.rightTopUniforms.uMapFront.value = rightTex ?? fallback;
+    setPageMaps(this.leftTopUniforms, leftTex);
+    setPageMaps(this.rightTopUniforms, rightTex);
   }
 
-  setOpenFactor(openFactor: number, singlePageMode = false): void {
+  setOpenFactor(openFactor: number, singlePageMode = false, overhang = 0): void {
     const h = singlePageMode
       ? 0.006
       : 0.015 * Math.min(1, Math.max(0, openFactor * 1.4));
@@ -180,6 +179,12 @@ export class PageStackMesh {
     this.rightTopUniforms.uGutterHeight.value = h;
     this.leftEdgeHandle.uniforms.uGutterHeight.value = h;
     this.rightEdgeHandle.uniforms.uGutterHeight.value = h;
+    // Let the lower leaves fan out within the boards, anchored at the binding.
+    const limit = Math.max(0, Math.min(0.016, overhang * 0.8)) * openFactor;
+    const left = Math.min(limit, this.leftHeight * 0.55);
+    const right = Math.min(limit, this.rightHeight * 0.55);
+    this.leftEdgeHandle.uniforms.uFan.value.set(left / this.pageWidth, left / this.pageHeight);
+    this.rightEdgeHandle.uniforms.uFan.value.set(right / this.pageWidth, right / this.pageHeight);
   }
 
   applyPaperOptions(paperOptions?: PaperMaterialOptions): void {

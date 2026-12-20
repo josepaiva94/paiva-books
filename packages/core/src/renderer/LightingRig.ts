@@ -1,9 +1,54 @@
 import * as THREE from 'three';
 import type { ResolvedPaivaBookTheme } from '../types/theme';
+import type { BookFramingMetrics } from './BookRig';
 import { createDeskSurfaceTexture, loadTextureInput } from './ProceduralMaps';
+
+// Shadow maps miss very small gaps at the desk. Blend a tight contact line
+// and a wider penumbra under each resting board, fading as the hinge lifts.
+function createContactShadow() {
+  const geometry = new THREE.PlaneGeometry(1, 1);
+  geometry.rotateX(-Math.PI / 2);
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      board: { value: new THREE.Vector2() },
+      weight: { value: new THREE.Vector2() },
+    },
+    vertexShader: `
+      varying vec2 desk;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        desk = world.xz;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }
+    `,
+    fragmentShader: `
+      varying vec2 desk;
+      uniform vec2 board;
+      uniform vec2 weight;
+      float shadow(vec2 point) {
+        vec2 d = abs(point) - board;
+        float contact = length(max(d, 0.0));
+        float penumbra = length(max(abs(point - vec2(0.014, 0.028)) - board, 0.0));
+        return 0.54 * exp(-contact * 62.0) + 0.38 * exp(-penumbra * 19.0);
+      }
+      void main() {
+        vec2 offset = vec2(board.x, 0.0);
+        float alpha = max(weight.x * shadow(desk + offset), weight.y * shadow(desk - offset));
+        gl_FragColor = vec4(0.0, 0.0, 0.0, alpha);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = 'bookContactShadow';
+  mesh.position.y = -0.001;
+  return mesh;
+}
 
 export class LightingRig {
   readonly group = new THREE.Group();
+  private readonly contactShadow = createContactShadow();
 
   private readonly ambientLight: THREE.AmbientLight;
   private readonly keyLight: THREE.DirectionalLight;
@@ -65,6 +110,7 @@ export class LightingRig {
       this.counterFillLight,
       this.rimLight,
       this.groundMesh,
+      this.contactShadow,
     );
 
     this.applyTheme(resolvedTheme);
@@ -80,6 +126,7 @@ export class LightingRig {
     this.keyLight.intensity = rig.keyLightIntensity;
     this.keyLight.position.set(...rig.keyLightPosition);
     this.keyLight.castShadow = rig.castShadows;
+    this.contactShadow.visible = rig.castShadows;
     this.keyLight.shadow.radius = 1 + rig.shadowSoftness * 3.5;
 
     this.fillLight.color.set(rig.fillLightColor);
@@ -109,6 +156,21 @@ export class LightingRig {
     }
   }
 
+  get castShadows(): boolean {
+    return this.keyLight.castShadow;
+  }
+
+  updateContactShadow(metrics: BookFramingMetrics): void {
+    const { pageWidth, pageHeight, boardOverhang, centerX, openFactor } = metrics;
+    const width = pageWidth + boardOverhang;
+    const height = pageHeight + boardOverhang * 2;
+    const { board, weight } = this.contactShadow.material.uniforms;
+    board!.value.set(width / 2, height / 2);
+    const proximity = THREE.MathUtils.smoothstep(openFactor, 0.8, 1);
+    weight!.value.set(centerX > 0 ? proximity : 1, centerX < 0 ? proximity : 1);
+    this.contactShadow.scale.set(width * 2 + 0.6, 1, height + 0.6);
+  }
+
   fitShadowFrustum(pageWidth: number, pageHeight: number): void {
     const halfSpan = Math.max(2.2, Math.max(pageWidth * 1.45, pageHeight * 0.95) + 0.6);
     this.keyLight.shadow.camera.left = -halfSpan;
@@ -119,6 +181,9 @@ export class LightingRig {
   }
 
   dispose(): void {
+    this.keyLight.shadow.dispose();
+    this.contactShadow.geometry.dispose();
+    this.contactShadow.material.dispose();
     this.deskTexture?.dispose();
     this.deskTexture = null;
     this.groundGeometry.dispose();

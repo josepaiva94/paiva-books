@@ -17,7 +17,7 @@ import {
   createPageCurlMaterial,
   createPageCurlUniforms,
   createSheetUnitGeometry,
-  getFallbackPageTexture,
+  setPageMaps,
   type PageCurlUniforms,
 } from './shaders/pageCurl.glsl';
 
@@ -62,6 +62,9 @@ export class CoverMesh {
   private readonly outerCoverMat: THREE.MeshPhysicalMaterial;
   private readonly frontOuterMat: THREE.MeshPhysicalMaterial;
   private readonly backOuterMat: THREE.MeshPhysicalMaterial;
+  private readonly frontHinge = { value: 0 };
+  private readonly backHinge = { value: 1 };
+  private readonly caseBinding = { value: 1 };
   private readonly spineMat: THREE.MeshPhysicalMaterial;
   private readonly frontEndpaperMat: THREE.MeshStandardMaterial;
   private readonly backEndpaperMat: THREE.MeshStandardMaterial;
@@ -131,6 +134,8 @@ export class CoverMesh {
     this.outerCoverMat = new THREE.MeshPhysicalMaterial({ color: '#1e293b', roughness: 0.78 });
     this.frontOuterMat = new THREE.MeshPhysicalMaterial({ color: '#1e293b', roughness: 0.78 });
     this.backOuterMat = new THREE.MeshPhysicalMaterial({ color: '#1e293b', roughness: 0.78 });
+    this.addBoardDetail(this.frontOuterMat, this.frontHinge);
+    this.addBoardDetail(this.backOuterMat, this.backHinge);
     this.spineMat = new THREE.MeshPhysicalMaterial({ color: '#1e293b', roughness: 0.78 });
 
     this.frontEndpaperMat = new THREE.MeshStandardMaterial({
@@ -209,6 +214,34 @@ export class CoverMesh {
     this.applyMaterials(materials);
   }
 
+  private addBoardDetail(material: THREE.MeshPhysicalMaterial, hinge: THREE.IUniform<number>): void {
+    material.customProgramCacheKey = () => 'paiva-board-v1';
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uHinge = hinge;
+      shader.uniforms.uCaseBinding = this.caseBinding;
+      shader.vertexShader = 'varying vec2 vBoardUv;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>', '#include <begin_vertex>\nvBoardUv = uv;',
+      );
+      shader.fragmentShader = `
+        varying vec2 vBoardUv;
+        uniform float uHinge;
+        uniform float uCaseBinding;
+        float boardBand(float d) { return exp(-d * d); }
+      ` + shader.fragmentShader.replace('#include <opaque_fragment>', `
+        // The pressed joint between the spine and board follows the binding,
+        // independently of the orientation or origin of the cover artwork.
+        float x = abs(vBoardUv.x - uHinge);
+        float edge = min(min(x, 1.0 - x), min(vBoardUv.y, 1.0 - vBoardUv.y));
+        float joint = boardBand((x - 0.041) / 0.008);
+        float roll = boardBand((x - 0.019) / 0.013);
+        float lip = boardBand((x - 0.053) / 0.004);
+        outgoingLight *= 1.0 - uCaseBinding * (0.55 * joint + 0.45 * exp(-edge * 300.0));
+        outgoingLight += uCaseBinding * vec3(0.032 * roll + 0.018 * lip + 0.016 * boardBand((edge - 0.003) / 0.0015));
+        #include <opaque_fragment>
+      `);
+    };
+  }
+
   setDimensions(pageWidth: number, pageHeight: number): void {
     this.pageWidth = pageWidth;
     this.pageHeight = pageHeight;
@@ -268,6 +301,7 @@ export class CoverMesh {
     this.finishTextures?.dispose();
 
     const binding = materials?.binding ?? 'hardcover';
+    this.caseBinding.value = binding === 'hardcover' ? 1 : 0;
     this.boardOverhang = materials?.boardOverhang ?? (binding === 'hardcover' ? 0.032 : 0.002);
     this.boardThickness = materials?.boardThickness ?? (binding === 'hardcover' ? 0.014 : 0.004);
     this.spineRounded = materials?.spine?.rounded ?? binding === 'hardcover';
@@ -557,7 +591,7 @@ export class CoverMesh {
 
   setInnerPageTexture(side: 'front' | 'back', texture: THREE.Texture | null): void {
     const uniforms = side === 'front' ? this.frontInnerUniforms : this.backInnerUniforms;
-    uniforms.uMapFront.value = texture ?? getFallbackPageTexture();
+    setPageMaps(uniforms, texture);
   }
 
   setInnerPageVisibility(showFront: boolean, showBack: boolean): void {
@@ -577,6 +611,8 @@ export class CoverMesh {
     // RTL mirrors front to +X and back to -X.
     const frontSign: 1 | -1 = isRtl ? 1 : -1;
     const backSign: 1 | -1 = isRtl ? -1 : 1;
+    this.frontHinge.value = isRtl ? 1 : 0;
+    this.backHinge.value = isRtl ? 0 : 1;
 
     this.frontBoard.position.set(frontSign * (boardW / 2 + 0.001), this.boardThickness / 2, 0);
     this.backBoard.position.set(backSign * (boardW / 2 + 0.001), this.boardThickness / 2, 0);

@@ -12,7 +12,7 @@ import {
   createPageCurlMaterial,
   createPageCurlUniforms,
   createSheetUnitGeometry,
-  getFallbackPageTexture,
+  setPageMaps,
   type PageCurlUniforms,
 } from './shaders/pageCurl.glsl';
 
@@ -97,9 +97,7 @@ export class TurningSheet {
   }
 
   setTextures(front: THREE.Texture | null, back: THREE.Texture | null): void {
-    const fallback = getFallbackPageTexture();
-    this.uniforms.uMapFront.value = front ?? fallback;
-    this.uniforms.uMapBack.value = back ?? fallback;
+    setPageMaps(this.uniforms, front, back);
   }
 
   applyPaperOptions(paperOptions?: PaperMaterialOptions): void {
@@ -474,13 +472,11 @@ export class TurningSheetPool {
     }
   }
 
-  cancelAll(): void {
-    while (this.activeTurns.length > 0) {
-      const turn = this.activeTurns.pop();
-      if (!turn) continue;
-      turn.sheet.mesh.visible = false;
-      turn.onComplete?.(false);
-    }
+  cancelAll(): ActiveTurnPayload[] {
+    this.clearHoverPeel();
+    const cancelled = this.activeTurns.splice(0);
+    for (const turn of cancelled) turn.sheet.mesh.visible = false;
+    return cancelled;
   }
 
   refreshTextures(lookup: (pageIndex: number | null) => THREE.Texture | null): void {

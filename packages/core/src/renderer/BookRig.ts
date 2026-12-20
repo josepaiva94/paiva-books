@@ -16,6 +16,8 @@ export interface BookFramingMetrics {
   totalWidth: number;
   centerX: number;
   bookThickness: number;
+  boardOverhang: number;
+  openFactor: number;
 }
 
 export interface SideOverlayMetrics {
@@ -275,7 +277,7 @@ export class BookRig {
   }
 
   syncStateConfiguration(): void {
-    this.sheetPool.clearHoverPeel();
+    this.cancelTurns();
     this.coverMesh.setDirection(this.stateModel.getDirection());
     this.continuousSpread = this.stateModel.getSpreadInfo().spreadIndex;
     this.targetSpreadIndex = this.continuousSpread;
@@ -313,6 +315,7 @@ export class BookRig {
 
   clearTextures(): void {
     this.textures.clear();
+    this.sheetPool.refreshTextures(() => null);
     this.coverMesh.setCoverArtworkTexture('front', null);
     this.coverMesh.setCoverArtworkTexture('back', null);
     this.coverMesh.setInnerPageTexture('front', null);
@@ -323,6 +326,12 @@ export class BookRig {
   private getTexture(pageIndex: number | null): THREE.Texture | null {
     if (pageIndex === null) return null;
     return this.textures.get(pageIndex) ?? null;
+  }
+
+  getRestingPageImage(side: 'left' | 'right'): CanvasImageSource | null {
+    const spread = this.stateModel.getSpreadInfo();
+    const index = side === 'left' ? spread.physicalLeftPage : spread.physicalRightPage;
+    return this.getTexture(index)?.image ?? null;
   }
 
   private getTurningSideSign(direction: FlipDirection): 1 | -1 {
@@ -386,6 +395,33 @@ export class BookRig {
     return this.activeDragTurnId !== null;
   }
 
+  isFlipping(): boolean {
+    return this.pendingFlipCount > 0;
+  }
+
+  private cancelTurns(): void {
+    // The old spread indices may no longer exist after a layout change.
+    // End each turn without settling the book on a stale page.
+    this.activeDragTurnId = null;
+    const cancelled = this.sheetPool.cancelAll();
+    this.pendingFlipCount = 0;
+    for (const turn of cancelled) {
+      this.events.onFlipEnd?.({
+        pageIndex: turn.pageIndex,
+        direction: turn.direction,
+        completed: false,
+        currentPage: this.stateModel.getCurrentPage(),
+      });
+    }
+  }
+
+  cancelDrag(): void {
+    if (this.activeDragTurnId === null) return;
+    this.sheetPool.reverseTurn(this.activeDragTurnId, 0);
+    this.targetSpreadIndex = this.stateModel.getSpreadInfo().spreadIndex;
+    this.activeDragTurnId = null;
+  }
+
   jumpToSpread(targetSpread: number, animate = true): void {
     const current = this.stateModel.getSpreadInfo();
     const totalSpreads = current.totalSpreads;
@@ -394,8 +430,7 @@ export class BookRig {
     const clampedTarget = Math.min(totalSpreads - 1, Math.max(0, Math.round(targetSpread)));
 
     if (!animate) {
-      this.sheetPool.cancelAll();
-      this.activeDragTurnId = null;
+      this.cancelTurns();
       const targetInfo = this.stateModel.getSpreadByIndex(clampedTarget);
       this.stateModel.setCurrentPage(targetInfo.canonicalPage);
       this.continuousSpread = clampedTarget;
@@ -859,7 +894,7 @@ export class BookRig {
     this.coverMesh.setSinglePageCoverMode(singleOnClosedCover);
     this.ribbonMesh.setBookmarkState(this.bookmarkedPage, spreadInfo.visiblePages, isClosedCover);
 
-    this.stackMesh.setOpenFactor(openFactor, isSingle);
+    this.stackMesh.setOpenFactor(openFactor, isSingle, this.coverMesh.getBoardOverhang());
     this.coverMesh.updateKinematics(openFactor, closedSide, heights.blockThickness);
     this.stackMesh.setTopPageTextures(this.getTexture(leftPage), this.getTexture(rightPage));
   }
@@ -882,9 +917,9 @@ export class BookRig {
     if (mode === 'single') {
       centerX = isRtl ? -(this.pageWidth + overhang) * 0.5 : (this.pageWidth + overhang) * 0.5;
     } else if (this.stateModel.getShowCover()) {
-      if (spread.isClosedFront || this.continuousSpread < 0.5) {
+      if (this.continuousSpread < 1 && (spread.totalSpreads !== 2 || this.continuousSpread < 0.5)) {
         centerX = (isRtl ? -1 : 1) * closedShift;
-      } else if (spread.isClosedBack || this.continuousSpread > Math.max(0, spread.totalSpreads - 1.5)) {
+      } else {
         centerX = (isRtl ? 1 : -1) * closedShift;
       }
     }
@@ -905,6 +940,8 @@ export class BookRig {
       pageHeight: this.pageHeight,
       totalWidth,
       centerX,
+      boardOverhang: overhang,
+      openFactor: mode === 'single' ? 0 : openFactor,
       bookThickness: heights.blockThickness + this.coverMesh.getBoardThickness() * 2,
     };
   }

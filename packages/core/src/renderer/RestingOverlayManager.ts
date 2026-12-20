@@ -13,7 +13,6 @@ interface MountedSideOverlay {
   pageIndex: number | null;
   logicalWidth: number;
   logicalHeight: number;
-  hasDomMount: boolean;
   lastTransform: string;
   cleanup?: () => void;
 }
@@ -46,14 +45,12 @@ export class RestingOverlayManager {
     pageIndex: null,
     logicalWidth: 800,
     logicalHeight: 1130,
-    hasDomMount: false,
     lastTransform: '',
   };
   private rightState: MountedSideOverlay = {
     pageIndex: null,
     logicalWidth: 800,
     logicalHeight: 1130,
-    hasDomMount: false,
     lastTransform: '',
   };
 
@@ -65,10 +62,6 @@ export class RestingOverlayManager {
     this.container = container;
     this.onNavigatePage = onNavigatePage;
     this.locale = locale;
-
-    if (!container.style.position) {
-      container.style.position = 'relative';
-    }
 
     this.layer = document.createElement('div');
     this.layer.setAttribute('data-pb-resting-overlay', '');
@@ -142,12 +135,10 @@ export class RestingOverlayManager {
     state.cleanup?.();
     state.cleanup = undefined;
     state.pageIndex = null;
-    state.hasDomMount = false;
     state.lastTransform = '';
     host.replaceChildren();
     host.style.display = 'none';
     host.style.pointerEvents = 'none';
-    host.style.boxShadow = '';
   }
 
   private mountSide(
@@ -166,17 +157,11 @@ export class RestingOverlayManager {
     state.pageIndex = pageIndex;
     state.logicalWidth = logicalW;
     state.logicalHeight = logicalH;
-    state.hasDomMount = Boolean(overlay.mount);
 
     host.style.width = `${logicalW}px`;
     host.style.height = `${logicalH}px`;
     host.style.display = 'block';
     host.style.pointerEvents = 'none';
-    host.style.boxShadow = state.hasDomMount
-      ? side === 'left'
-        ? 'inset -18px 0 24px -16px rgba(15, 23, 42, 0.22)'
-        : 'inset 18px 0 24px -16px rgba(15, 23, 42, 0.22)'
-      : '';
 
     const cleanups: Array<() => void> = [];
 
@@ -186,6 +171,15 @@ export class RestingOverlayManager {
       host.appendChild(styleEl);
 
       const unmount = overlay.mount(host);
+      // Draw over opaque HTML backgrounds without covering live hit targets.
+      const gutter = document.createElement('div');
+      gutter.setAttribute('aria-hidden', 'true');
+      gutter.style.position = 'absolute';
+      gutter.style.inset = '0';
+      gutter.style.pointerEvents = 'none';
+      const direction = side === 'left' ? 'left' : 'right';
+      gutter.style.background = `linear-gradient(to ${direction}, #25180555, #25180513 4%, transparent 14%)`;
+      host.appendChild(gutter);
       if (typeof unmount === 'function') {
         cleanups.push(unmount);
       }

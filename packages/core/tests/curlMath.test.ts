@@ -24,6 +24,37 @@ const BASE_PARAMS: CurlParams = {
 };
 
 describe('curlMath', () => {
+  it('lifts the grabbed corner first and moves it monotonically across the binding', () => {
+    for (const sideSign of [1, -1] as const) {
+      for (const bias of [-1, -0.5, 0, 0.5, 1]) {
+        const grabbedV = bias < 0 ? 1 : 0;
+        let lastX = Infinity;
+        for (let frame = 0; frame <= 100; frame++) {
+          const params = {
+            ...BASE_PARAMS, sideSign,
+            ...computeCurlFromDrag(frame / 100, bias, 0.45, BASE_PARAMS.pageHeight),
+          };
+          const tip = evaluatePageCurl(1, grabbedV, params);
+          expect(tip.x * sideSign).toBeLessThan(lastX);
+          lastX = tip.x * sideSign;
+          if (frame === 10 && bias !== 0) {
+            expect(tip.y).toBeGreaterThan(evaluatePageCurl(1, 1 - grabbedV, params).y);
+          }
+        }
+      }
+    }
+  });
+
+  it('raises the paper near the binding and keeps the outer reading area flat', () => {
+    const params = {
+      ...BASE_PARAMS, ...computeCurlFromDrag(0, 0, 0.45, 1.4),
+      stackLeftY: 0, stackRightY: 0,
+    };
+    expect(evaluatePageCurl(0.16, 0.5, params).y).toBeCloseTo(params.gutterHeight, 4);
+    expect(evaluatePageCurl(0.7, 0.5, params).y).toBeLessThan(0.0001);
+    expect(evaluatePageCurl(1, 0.5, params).y).toBeCloseTo(0, 6);
+  });
+
   it('anchors the spine edge (u = 0) at x = 0 for all cone angles and apex positions', () => {
     for (const apexZ of [-1.0, -35, 1.0, 35]) {
       for (const coneAngle of [0.35, 0.9, Math.PI / 2]) {

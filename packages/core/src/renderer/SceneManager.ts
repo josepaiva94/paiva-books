@@ -28,6 +28,7 @@ export class SceneManager {
   private readonly onResize?: (width: number, height: number) => void;
 
   private renderer: THREE.WebGLRenderer | null = null;
+  private flatContext: CanvasRenderingContext2D | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private envTexture: THREE.Texture | null = null;
   private defaultEnvRT: THREE.WebGLRenderTarget | null = null;
@@ -107,6 +108,11 @@ export class SceneManager {
       this.renderer.shadowMap.type = THREE.PCFShadowMap;
       this.defaultEnvRT = this.createStudioEnvironment(this.renderer);
     } catch (err) {
+      // Keep reading and navigating possible on devices without WebGL2.
+      this.renderer?.dispose();
+      this.renderer = null;
+      this.flatContext = this.canvas.getContext('2d');
+      if (this.flatContext) this.canvas.dataset.pbRenderer = '2d';
       const error =
         err instanceof Error ? err : new Error('WebGL2 rendering context unavailable.');
       options.onWebGLError?.(error);
@@ -181,7 +187,7 @@ export class SceneManager {
   requestRender(): void {
     if (this.disposed || this.contextLost) return;
     this.dirty = true;
-    if (this.renderer && this.rafId === null) {
+    if ((this.renderer || this.flatContext) && this.rafId === null) {
       this.startLoop();
     }
   }
@@ -208,7 +214,7 @@ export class SceneManager {
       this.container.style.background = theme.tokens.bgStage;
       const loader = new THREE.TextureLoader();
       this.envTexture = loader.load(backdrop.url, (tex) => {
-        if (this.disposed) {
+        if (this.disposed || tex !== this.envTexture) {
           tex.dispose();
           return;
         }
@@ -236,22 +242,50 @@ export class SceneManager {
     this.cameraRig.setViewport(width, height);
     this.cameraRig.update(0, this.bookRig.getFramingMetrics(), immediateCamera);
 
+    const dpr = Math.min(
+      typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+      this.maxPixelRatio,
+    );
     if (this.renderer) {
-      const dpr = Math.min(
-        typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
-        this.maxPixelRatio,
-      );
       this.renderer.setPixelRatio(dpr);
       this.renderer.setSize(width, height, false);
+    } else if (this.flatContext) {
+      this.canvas.width = Math.round(width * dpr);
+      this.canvas.height = Math.round(height * dpr);
     }
     this.requestRender();
   }
 
+  private drawFlatSpread(ctx: CanvasRenderingContext2D): void {
+    const { width, height } = this.canvas;
+    ctx.clearRect(0, 0, width, height);
+    const point = new THREE.Vector3();
+    for (const side of ['left', 'right'] as const) {
+      const image = this.bookRig.getRestingPageImage(side);
+      if (!image) continue;
+      // Project the same paper bounds as the DOM overlays and pointer targets.
+      const bounds = this.bookRig.getSideOverlayMetrics(side);
+      point.set(bounds.minX, bounds.y, -bounds.halfH).project(this.cameraRig.camera);
+      const x = (1 + point.x) * width / 2;
+      const y = (1 - point.y) * height / 2;
+      point.set(bounds.maxX, bounds.y, bounds.halfH).project(this.cameraRig.camera);
+      const w = (1 + point.x) * width / 2 - x;
+      const h = (1 - point.y) * height / 2 - y;
+      ctx.save();
+      if (this.lightingRig.castShadows) {
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.36)';
+        ctx.shadowBlur = h * 0.035;
+        ctx.shadowOffsetY = h * 0.012;
+      }
+      ctx.drawImage(image, x, y, w, h);
+      ctx.restore();
+    }
+  }
+
   private startLoop(): void {
-    if (this.rafId !== null || this.disposed || !this.renderer) return;
+    if (this.rafId !== null || this.disposed || (!this.renderer && !this.flatContext)) return;
     this.lastTimeMs = performance.now();
     const tick = (nowMs: number) => {
-      this.rafId = null;
       if (this.disposed || this.contextLost) {
         return;
       }
@@ -260,13 +294,19 @@ export class SceneManager {
       this.dirty = false;
 
       this.bookRig.update(dt);
-      this.cameraRig.update(dt, this.bookRig.getFramingMetrics(), false);
+      const metrics = this.bookRig.getFramingMetrics();
+      this.lightingRig.updateContactShadow(metrics);
+      this.cameraRig.update(dt, metrics, false);
       this.renderer?.render(this.scene, this.cameraRig.camera);
+      if (this.flatContext) this.drawFlatSpread(this.flatContext);
       this.onAfterFrame?.(
         this.container.clientWidth || 800,
         this.container.clientHeight || 600,
       );
 
+      // Requests raised by flip callbacks during this tick share its next frame.
+      if (this.rafId === null) return;
+      this.rafId = null;
       if (this.dirty || this.bookRig.isAnimating() || !this.cameraRig.isSettled()) {
         this.rafId = requestAnimationFrame(tick);
       }
@@ -305,6 +345,7 @@ export class SceneManager {
       this.renderer.dispose();
       this.renderer = null;
     }
+    this.flatContext = null;
     if (this.canvas.parentElement === this.container) {
       this.container.removeChild(this.canvas);
     }

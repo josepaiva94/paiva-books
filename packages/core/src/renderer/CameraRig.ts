@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import type { BookFramingMetrics } from './BookRig';
 
+const TILT = THREE.MathUtils.degToRad(3);
+
 export interface StageInset {
   top?: number;
   bottom?: number;
@@ -50,7 +52,7 @@ export class CameraRig {
   private readonly hitPoint = new THREE.Vector3();
 
   constructor(aspect = 4 / 3) {
-    this.camera = new THREE.PerspectiveCamera(34, aspect, 0.15, 45);
+    this.camera = new THREE.PerspectiveCamera(10, aspect, 0.15, 100);
     this.applyCameraPose();
   }
 
@@ -192,11 +194,17 @@ export class CameraRig {
     const widthScale = this.viewportWidth / usableW;
     const heightScale = this.viewportHeight / usableH;
 
-    const padding = 1.18;
+    // Fit a sheet standing at the spine as well as a flat book. Keeping the
+    // same lens throughout the turn avoids zooming in and out on every drag.
+    const lift = metrics.pageWidth + metrics.bookThickness;
+    const halfHeight = Math.max(
+      this.framingHeight * 0.56,
+      metrics.pageHeight / 2 + lift * (Math.sin(TILT) + Math.tan(vFovRad / 2)) + 0.02,
+    );
     const distVertical =
-      (this.framingHeight * padding * heightScale) / (2 * Math.tan(vFovRad / 2));
+      (halfHeight * heightScale) / Math.tan(vFovRad / 2);
     const distHorizontal =
-      (this.framingWidth * padding * widthScale) / (2 * Math.tan(hFovRad / 2));
+      (this.framingWidth * 1.12 * widthScale) / (2 * Math.tan(hFovRad / 2));
     this.targetDistance = Math.max(distVertical, distHorizontal, 1.4);
     this.targetCenterX = metrics.centerX;
 
@@ -228,10 +236,8 @@ export class CameraRig {
 
   private applyCameraPose(): void {
     const effectiveDistance = this.currentDistance / Math.max(0.5, this.zoom);
-    // Subtle studio tilt so book thickness, page-edge striations, and curls read in 3D
-    const tiltRad = THREE.MathUtils.degToRad(16);
-    const camY = Math.cos(tiltRad) * effectiveDistance;
-    const camZ = Math.sin(tiltRad) * effectiveDistance;
+    const camY = Math.cos(TILT) * effectiveDistance;
+    const camZ = Math.sin(TILT) * effectiveDistance;
 
     const lookX = this.currentCenterX + this.panX;
     const lookZ = this.panY;

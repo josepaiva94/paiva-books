@@ -3,7 +3,7 @@ export interface CurlParams {
   pageHeight: number;
   /** Spine hinge rotation rho in radians [0..PI] */
   spineRotation: number;
-  /** Cone half-angle theta in radians (thetaMin..PI/2]; PI/2 = flat */
+  /** Cone angle in radians. A flat sheet is PI/2, the bend reverses on landing. */
   coneAngle: number;
   /** Cone apex Z along the spine; |apexZ| > 0.5 * pageHeight */
   apexZ: number;
@@ -78,9 +78,10 @@ export function evaluatePageCurl(u: number, v: number, params: CurlParams): Vec3
   const yc = r * cosT * (1 - Math.cos(alpha));
   const zc = apexZ + s * R * (cosT * cosT + sinT * sinT * Math.cos(alpha));
 
-  const sGutter = Math.sin(Math.PI * uClamped);
-  const yGutter =
-    params.gutterHeight * sGutter * sGutter * (1 - 0.55 * uClamped);
+  // Concentrate the arch near the binding, with horizontal tangents at both ends.
+  const outer = 1 - uClamped;
+  const sGutter = Math.sin(Math.PI * outer * outer * outer * outer);
+  const yGutter = params.gutterHeight * sGutter ** 4;
 
   const rho = clamp(params.spineRotation, 0, Math.PI);
   const cosR = Math.cos(rho);
@@ -171,27 +172,21 @@ export function computeCurlFromDrag(
   const invApexMax = 1 / (0.95 * pageHeight);
   const absInv = lerp(invApexMin, invApexMax, Math.abs(bias));
   const absApex = 1 / absInv;
-  const apexZ = (bias >= 0 ? -1 : 1) * absApex;
+  const apexZ = (bias >= 0 ? 1 : -1) * absApex;
 
-  const rawPhase = Math.sin(2 * Math.PI * p);
-  const phaseSign = rawPhase >= 0 ? 1 : -1;
-  const baseStrength = Math.pow(Math.abs(rawPhase), 0.75) * (1 - 0.5 * stiff);
-  const curlIntensity = clamp(baseStrength + Math.abs(settlePulse), 0, 1);
-
-  const minDz = Math.max(0.25 * pageHeight, absApex - 0.5 * pageHeight);
-  const betaMax = Math.atan2(pageWidth, minDz);
-  const targetMaxAlpha = Math.max(betaMax + 0.95, 1.45);
-  const currentAlpha = lerp(betaMax, targetMaxAlpha, curlIntensity);
-  const sinT =
-    currentAlpha > 1e-4 ? clamp(betaMax / currentAlpha, 0.015, 1) : 1;
-  const delta = Math.acos(sinT);
-  const coneAngle = Math.PI / 2 - phaseSign * delta;
+  // Bend at the grabbed corner first. A smooth signed curvature across the
+  // vertical avoids pulling the tip back across the spine during inflection.
+  const phase = Math.sin(2 * Math.PI * p);
+  const bend = phase * (1 - 0.5 * stiff);
+  const betaMax = Math.atan2(pageWidth, absApex - 0.5 * pageHeight);
+  const curvature = bend * (1 + settlePulse);
+  const coneAngle = Math.PI / 2 - Math.atan(1.5 * curvature / Math.max(betaMax, 1e-4));
 
   return {
-    spineRotation: p * Math.PI,
+    spineRotation: p * Math.PI - 0.46 * bend,
     coneAngle,
     apexZ,
-    curlIntensity,
+    curlIntensity: clamp(Math.abs(curvature), 0, 1),
   };
 }
 

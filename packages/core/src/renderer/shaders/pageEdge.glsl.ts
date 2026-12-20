@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { PageEdgeOptions } from '../../types/materials';
+import { GUTTER_GLSL } from './pageCurl.glsl';
 
 export interface PageEdgeUniforms {
   [uniform: string]: THREE.IUniform<unknown>;
@@ -10,6 +11,7 @@ export interface PageEdgeUniforms {
   uGutterHeight: THREE.IUniform<number>;
   uSideSign: THREE.IUniform<number>;
   uBlockHeight: THREE.IUniform<number>;
+  uFan: THREE.IUniform<THREE.Vector2>;
 }
 
 export interface PageEdgeMaterialHandle {
@@ -36,6 +38,7 @@ export function createPageEdgeMaterial(
     uGutterHeight: { value: 0 },
     uSideSign: { value: sideSign },
     uBlockHeight: { value: 0.04 },
+    uFan: { value: new THREE.Vector2() },
   };
 
   const material = new THREE.MeshStandardMaterial({
@@ -44,7 +47,7 @@ export function createPageEdgeMaterial(
     metalness: options?.metalness ?? (style === 'gilded' ? 0.88 : 0.03),
   });
 
-  material.customProgramCacheKey = () => 'paiva-page-edge-v2';
+  material.customProgramCacheKey = () => 'paiva-page-edge-v4';
 
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
@@ -54,11 +57,19 @@ export function createPageEdgeMaterial(
         '#include <common>',
         /* glsl */ `
         #include <common>
+        ${GUTTER_GLSL}
         uniform float uGutterHeight;
         uniform float uSideSign;
         uniform float uBlockHeight;
+        uniform vec2 uFan;
         varying vec2 vEdgeUv;
-        varying vec3 vEdgeLocalPos;
+        `,
+      )
+      .replace(
+        '#include <beginnormal_vertex>',
+        /* glsl */ `
+        #include <beginnormal_vertex>
+        objectNormal.y += dot(abs(normal.xz), uFan);
         `,
       )
       .replace(
@@ -66,11 +77,12 @@ export function createPageEdgeMaterial(
         /* glsl */ `
         #include <begin_vertex>
         vEdgeUv = uv;
-        vEdgeLocalPos = position;
+        float edgeU = clamp(position.x * uSideSign + 0.5, 0.0, 1.0);
+        if (position.y < 0.0) {
+          transformed.xz += vec2(uSideSign * edgeU, sign(position.z)) * uFan;
+        }
         if (position.y > 0.0 && uGutterHeight > 0.0) {
-          float edgeU = clamp(uSideSign > 0.0 ? position.x + 0.5 : 0.5 - position.x, 0.0, 1.0);
-          float sGutter = sin(3.14159265 * edgeU);
-          float yGutter = uGutterHeight * sGutter * sGutter * (1.0 - 0.55 * edgeU);
+          float yGutter = paivaGutter(edgeU, uGutterHeight);
           transformed.y += yGutter / max(uBlockHeight, 0.001);
         }
         `,
@@ -86,26 +98,23 @@ export function createPageEdgeMaterial(
         uniform float uEdgeMode;
         uniform vec3 uEdgeColor;
         varying vec2 vEdgeUv;
-        varying vec3 vEdgeLocalPos;
         `,
       )
       .replace(
         '#include <map_fragment>',
         /* glsl */ `
         #include <map_fragment>
-        float layerPhase = vEdgeUv.y * max(uSheetCount, 4.0) * 6.2831853;
-        float striation = 0.5 + 0.5 * sin(layerPhase);
-        float microJitter = fract(sin(floor(vEdgeUv.y * max(uSheetCount, 4.0)) * 91.7) * 43758.5453);
-        float bevel = smoothstep(0.0, 0.08, vEdgeUv.y) * smoothstep(1.0, 0.92, vEdgeUv.y);
+        float layer = vEdgeUv.y * max(uSheetCount, 2.0);
+        float detail = 1.0 - smoothstep(0.35, 0.85, fwidth(layer));
+        float striation = 0.5 + 0.5 * detail * sin(layer * 6.2831853);
+        float microJitter = detail * fract(sin(floor(layer) * 91.7) * 43758.5453);
+        float bevel = smoothstep(0.0, 0.08, vEdgeUv.y) * (1.0 - smoothstep(0.92, 1.0, vEdgeUv.y));
         float edgeShade = 1.0 - uStriationIntensity * (0.14 * striation + 0.08 * microJitter) - (1.0 - bevel) * 0.14;
         if (uEdgeMode > 1.5) {
           // Gilded foil edge with subtle metallic sheen variation across layers
-          diffuseColor.rgb *= uEdgeColor * (0.88 + 0.2 * striation);
-        } else if (uEdgeMode > 0.5) {
-          // Sprayed edge pigment
-          diffuseColor.rgb *= uEdgeColor * edgeShade;
+          diffuseColor.rgb *= uEdgeColor * edgeShade * (0.84 + 0.32 * striation);
         } else {
-          // Natural paper layers
+          // Natural paper or sprayed pigment
           diffuseColor.rgb *= uEdgeColor * edgeShade;
         }
         `,
