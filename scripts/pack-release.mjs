@@ -6,6 +6,9 @@ import { join, resolve } from 'node:path';
 const output = resolve('dist/npm');
 const license = readFileSync('LICENSE', 'utf8');
 const core = JSON.parse(readFileSync('packages/core/package.json', 'utf8'));
+const entry = readFileSync('packages/core/dist/index.js', 'utf8');
+assert.doesNotMatch(entry, /pdfjs|ui\/index|createDefaultUI|createPdfSource|HtmlPageSource|ImagePageSource/,
+  'Core must keep UI and page adapters out of its main entry');
 mkdirSync(output, { recursive: true });
 
 for (const name of ['core', 'react', 'vue']) {
@@ -18,6 +21,8 @@ for (const name of ['core', 'react', 'vue']) {
 
   assert.equal(manifest.name, `@paiva-books/${name}`);
   assert.equal(manifest.version, core.version);
+  assert.equal(manifest.repository.url, 'git+https://github.com/josepaiva94/paiva-books.git');
+  assert.equal(manifest.repository.directory, `packages/${name}`);
   assert.equal(manifest.publishConfig.access, 'public');
   assert.equal(manifest.license, 'MIT');
   assert.equal(tar('-xOf', archive, 'package/LICENSE'), license);

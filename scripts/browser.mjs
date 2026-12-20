@@ -19,7 +19,7 @@ await build({
   },
 });
 
-await preview({
+const server = await preview({
   root,
   build: { outDir },
   preview: { host, port, strictPort: true, cors: false },
@@ -41,4 +41,33 @@ await preview({
     },
   }],
 });
-console.log(`Open ${origin}/tests/reader.html in each browser. Keep the tab visible until it finishes.`);
+const url = `${origin}/tests/reader.html`;
+if (process.argv.includes('--ci')) {
+  try {
+    const { chromium, firefox, webkit } = await import('playwright');
+    for (const engine of [chromium, firefox, webkit]) {
+      const browser = await engine.launch();
+      try {
+        const page = await browser.newPage({ viewport: { width: 1440, height: 1024 } });
+        const errors = [];
+        page.on('pageerror', err => errors.push(err.message));
+        page.on('response', r => {
+          if (r.status() >= 400) errors.push(`${r.status()} ${r.url()}`);
+        });
+        await page.goto(url, { waitUntil: 'commit' });
+        const report = await page.getByRole('status').filter({ hasText: /^(PASS|FAIL)/ })
+          .innerText({ timeout: 150_000 });
+        console.log(engine.name(), report);
+        if (!report.startsWith('PASS') || errors.length) {
+          throw new Error([engine.name(), report, ...errors].join('\n'));
+        }
+      } finally {
+        await browser.close();
+      }
+    }
+  } finally {
+    await server.close();
+  }
+} else {
+  console.log(`Open ${url} in each browser. Keep the tab visible until it finishes.`);
+}
