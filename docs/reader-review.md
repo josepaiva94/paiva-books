@@ -8,7 +8,7 @@ Run `pnpm build`, then `pnpm --filter @paiva-books/example-vanilla dev`. The Rea
 
 1. **Images** opens an illustrated monograph. Tap the outer edge of the cover. Drag a bottom corner, hold it short of the spine, and let go. Then drag across the spine and release. A bookmark in the Atelier preset places a ribbon on the spread.
 2. **Interactive HTML** opens *Field Notes*. Turn to the first spread, like the plate, select text and type in the margin. Turn away and back. The demo keeps the vote and note in memory until the source is replaced or the page reloads.
-3. **Live PDF** opens *The Courtyard*. Choose *The Garden* in the contents or search for “fountain”. The latter takes you to page 2. At phone widths, open **More controls** for contents and search.
+3. **Live PDF** opens *The Courtyard*. Choose *The Garden* in the contents or search for “fountain”. The latter takes you to page 2. At phone widths, open **More controls** for contents, search or **Text view**. In text view, zoom to enlarge type and use the highlighted T or Escape to return to the art.
 4. In Vanilla, switch the direction and check both the paper edges and the keyboard arrows. Switch between the imperative reader and `<paiva-book>`. In React and Vue, toggle the custom toolbar while reading and check that the current page is retained.
 
 ## Repeatable browser checks
@@ -37,13 +37,38 @@ Run `pnpm test:bundles` after building the examples. It walks each production ma
 | The toolbar crowded small screens, sound could stay off, and a late outline could update an unmounted drawer. | Group secondary controls, restore focus on Escape, refresh localized labels and ignore stale outlines. | `defaultUI.test.ts` |
 | Image descriptions were unused and the stage could be blank without WebGL2. | Label the canvas in logical reading order and draw flat spreads when a 2D context is available. | `adapters.test.ts`, `bookEngine.test.ts` |
 | Opening an image demo also loaded the PDF runtime. A failed PDF load could leave retries stuck. | Import PDF.js on demand, cancel unfinished loads on disposal and allow fresh retries. | `adapters.test.ts` and the built Vanilla demo |
+| Reattaching an element could reuse a disposed source. | `sourceFactory` provides a fresh source per connection. State-preserving moves keep the current reader. | `element.test.ts` |
+| The PDF canvas offered page announcements without readable paragraphs. | Add labeled page articles in reading order, tagged headings, figure descriptions, named links and a scrollable text view. | `adapters.test.ts`, `defaultUI.test.ts` and the tagged PDF browser fixture |
+| Controls could crowd a short viewport or overlap the system UI. | Give the menu visible labels, scrolling and keyboard focus. Reserve space around safe areas and provide a settings fallback. | `defaultUI.test.ts` and browser checks |
+| A reader with neither canvas context had a blank stage. | Display available page text or image descriptions. A failed WebGL import also falls back to 2D or text. | `bookEngine.test.ts` and Chromium with canvas contexts disabled |
 
-## Remaining work
+## Verification results
 
-- **Browser and device coverage.** The automated suite uses happy-dom. Chromium checks used software WebGL and emulated touch. Verify Safari, Firefox, real touch hardware, audio and integrated GPU performance before release. A browser screenshot test for the turn midpoint and a long PDF would help catch regressions.
-- **Accessible content.** The canvas description is only as complete as the supplied image text. PDF search and page announcements do not provide a full semantic PDF text layer. Provide an accessible document alternative where readers need to navigate the text itself.
-- **Bundle size.** In the local production build, deferring PDF.js moved about 333 kB of minified JavaScript into an on-demand chunk. The entry bundles still range from about 762 to 961 kB. Measure startup on target devices before choosing additional split points.
-- **Source lifetime.** Removing a custom element destroys its live reader. Supply a fresh source before reattaching a removed element if the previous source rejects work after disposal. The React and Vue examples also use a fresh source when changing editions.
-- **Fallback limits.** Canvas2D displays flat pages and cannot reproduce the physical materials. A browser that disables both rendering contexts needs an alternative reader. The demo settings use native HTML popovers.
+| Environment | Result |
+| --- | --- |
+| Safari 27.2 on macOS | Passed the WebGL2 turn, RTL, tagged PDF, phone layouts, element, long document and offline audio checks. |
+| Firefox 162.0 on macOS | Passed the same checks in an isolated profile. A background tab stalled a turn during an earlier run. Keep the fixture visible because the renderer pauses on hidden documents. |
+| Safari 27.0 on the iPhone 17e simulator | Passed the same checks. The production cover and controls also fit the phone viewport in Safari. |
+| Chromium 159 with software WebGL | Passed the browser fixture. Additional checks covered the Vanilla, React and Vue demos, HTML controls, navigation, custom toolbars and the image and text fallbacks. |
+
+The full unit suite passed 120 tests in 14 files. The browser fixture checks the midpoint canvas and landing page. It leaves the frame visible for inspection. It does not compare the image to a pixel baseline.
+
+### Measured startup JavaScript
+
+The table uses decimal kB and counts the production image edition's full startup JavaScript, including the deferred renderer on WebGL2 devices. The previous build already deferred PDF.js. These figures exclude CSS, artwork, source maps and later interactions.
+
+| Demo | Previous 3D | Current 3D | Current 3D gzip | Without WebGL2 | Without WebGL2 gzip |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Vanilla | 762.41 | 724.01 | 188.36 | 401.21 | 110.29 |
+| Vue | 804.46 | 800.13 | 217.25 | 477.34 | 139.18 |
+| React | 960.52 | 954.53 | 259.05 | 631.74 | 180.98 |
+
+The renderer costs 322.79 kB (78.07 kB gzip) when needed. Chromium with WebGL disabled fetched only the Vanilla entry and Three.js core at startup. The PDF edition loads the adapter, PDF.js and the worker separately. The worker alone is about 1.38 MB before transfer compression.
+
+## Release checks that still need hardware or source material
+
+- Check touch gestures, sustained GPU performance and sound through speakers on physical devices. The browser checks use synthetic input and render the synthesizer to an offline buffer.
+- Check representative documents with screen readers such as VoiceOver and NVDA. Reading order depends on authoring quality. Scans may require OCR. Complex tables and forms may need a separate accessible edition.
+- Canvas2D shows flat pages. The text fallback needs source text or meaningful image descriptions. PDF extraction cannot create missing descriptions.
 
 See [architecture](./architecture.md), [adapters](./adapters.md), [customization](./customization.md) and [sound and physics](./sound-and-physics.md) for implementation details.
