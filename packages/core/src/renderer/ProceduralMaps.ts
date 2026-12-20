@@ -427,7 +427,7 @@ export function createDeskSurfaceTexture(
         if (surface === 'slate') {
           // Shallow mineral layers and fine grit in honed stone.
           const layer = u + 3 * v + 0.5 * Math.sin(2 * u - v) + 0.12 * Math.sin(5 * u + 7 * v);
-          grain = 1 + 0.022 * Math.sin(layer) + 0.012 * Math.sin(7 * layer + u) + 0.14 * noise;
+          grain = 1 + 0.022 * Math.sin(layer) + 0.012 * Math.sin(7 * layer + u) + 0.07 * noise;
         } else {
           const wave = v + 0.052 * Math.sin(u + 3 * v) + 0.016 * Math.sin(2 * u - 5 * v);
           const ring = 12 * wave + 0.5 * Math.sin(8 * wave + u);

@@ -7,7 +7,7 @@ import {
 } from '@paiva-books/example-shared';
 import { PaivaBook } from '@paiva-books/vue';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
 let cleanupSettings: (() => void) | undefined;
 onMounted(() => { cleanupSettings = installSettingsFallback(); });
@@ -23,6 +23,9 @@ const bookRef = ref<InstanceType<typeof PaivaBook> | null>(null);
 const activePreset = computed(() => presets[presetIdx.value]!);
 
 const source = computed(() => createExampleSource(sourceKind.value, pdfWorkerUrl));
+watch([source, activePreset], ([edition, preset]) => {
+  edition.setCovers?.(preset.covers, bookRef.value);
+}, { flush: 'post' });
 
 function switchSource(kind: Edition) {
   if (kind === sourceKind.value) return;
@@ -84,6 +87,7 @@ function switchSource(kind: Edition) {
         :source="source"
         :theme="activePreset.theme"
         :materials="activePreset.materials"
+        :physics="activePreset.physics"
         :branding="activePreset.branding"
         style="width: 100%; height: 100%"
       >

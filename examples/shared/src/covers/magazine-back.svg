@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1120" viewBox="0 0 800 1120"
+     font-family="Helvetica Neue, Helvetica, Arial, sans-serif" fill="#fffae9">
+  <title>Architectura, issue 42. Atelier Press.</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#104c70"/><stop offset="1" stop-color="#68bfcc"/>
+    </linearGradient>
+    <linearGradient id="shade" x2="0" y2="1">
+      <stop stop-color="#286683"/><stop offset="1" stop-color="#092b45"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="1120" fill="url(#sky)"/>
+  <path d="M0 578L800 235V1120H0Z" fill="#f3c28f"/>
+  <path d="M0 358L800 436V1120H0Z" fill="url(#shade)"/>
+  <path d="M0 896L800 770V1120H0Z" fill="#102f46"/>
+  <text x="60" y="998" font-family="Georgia, Times New Roman, serif" font-size="54">Architectura</text>
+  <text x="62" y="1051" font-size="21" letter-spacing="5">ATELIER PRESS</text>
+  <text x="738" y="1051" font-size="21" letter-spacing="4" text-anchor="end">ISSUE 42</text>
+</svg>

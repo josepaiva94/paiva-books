@@ -11,11 +11,28 @@ Run `pnpm build`, then `pnpm --filter @paiva-books/example-vanilla dev`. The Rea
 3. **Live PDF** opens *The Courtyard*. Choose *The Garden* in the contents or search for “fountain”. The latter takes you to page 2. At phone widths, open **More controls** for contents, search or **Text view**. In text view, zoom to enlarge type and use the highlighted T or Escape to return to the art.
 4. In Vanilla, switch the direction and check both the paper edges and the keyboard arrows. Switch between the imperative reader and `<paiva-book>`. In React and Vue, toggle the custom toolbar while reading and check that the current page is retained.
 
+### Compare the bindings
+
+In **Images**, switch presets on the front cover, an open spread and the back cover. The same six plates stay in order and the reader keeps your place. The front and back prints change together with their image descriptions, including in single-page mode. The **Interactive HTML** and **Live PDF** editions keep their own cover artwork.
+
+| Preset | Details to check |
+| --- | --- |
+| Atelier Luxury | The rounded leather case sits just beyond the warm satin pages. A narrow green edge surrounds the paper. Gilding follows the page stack and the ribbon marks a saved page. |
+| Nordic Minimal | Pale linen, a squared spine and an arch print sit on a fine slate surface. The natural paper edges match the uncoated stock. |
+| Glossy Magazine | The full-bleed illustration runs to the edge of the flexible cover. Glossy white leaves share its flush trim. |
+| Enterprise DRM | A slim matte report has a square spine and plain, cool white edges. The interior still carries the tiled watermark. Changing back to another preset releases the print guard. |
+
+Drag an interior corner slowly to compare paper stiffness. The magazine leaves bend most readily, followed by the report, the linen journal and finally the thicker monograph stock. The magazine cover is a little stiffer than its pages.
+
+Keyboard focus uses the same brass outline as the settings button. The outline follows the focused control or reader region.
+
 ## Repeatable browser checks
 
 Run `pnpm build` and `pnpm test:browser`, then open the printed loopback address in each target browser. Keep the tab in the foreground. The test builds a separate Vanilla fixture in a temporary directory. It reports its result in the page and the local terminal. Stop the fixture with Ctrl+C. The test route is excluded from normal example builds.
 
 The checks turn the cover, use the RTL keyboard shortcut, exercise 320 × 568 and 844 × 390 layouts, open the PDF text view and check search through all 120 pages of a generated PDF. They also exercise the settings fallback without native popovers and render the page-turn synthesizer into an offline audio buffer. With WebGL2 and motion enabled, inspect the captured frame for a raised sheet, continuous spine and two printed pages. The test checks that the capture contains pixels and that releasing the drag lands on the correct page.
+
+The custom element checks switch all four bindings, render the alternate cover previews and verify the paper edges, cover descriptions and reading position. They also check that the print guard follows the Enterprise preset.
 
 ## Loading optional editions
 
@@ -59,11 +76,11 @@ The table uses decimal kB and counts the production image edition's full startup
 
 | Demo | Previous 3D | Current 3D | Current 3D gzip | Without WebGL2 | Without WebGL2 gzip |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Vanilla | 762.41 | 724.01 | 188.36 | 401.21 | 110.29 |
-| Vue | 804.46 | 800.13 | 217.25 | 477.34 | 139.18 |
-| React | 960.52 | 954.53 | 259.05 | 631.74 | 180.98 |
+| Vanilla | 762.41 | 724.49 | 188.55 | 401.69 | 110.49 |
+| Vue | 804.46 | 800.65 | 217.50 | 477.85 | 139.43 |
+| React | 960.52 | 955.02 | 259.26 | 632.23 | 181.19 |
 
-The renderer costs 322.79 kB (78.07 kB gzip) when needed. Chromium with WebGL disabled fetched only the Vanilla entry and Three.js core at startup. The PDF edition loads the adapter, PDF.js and the worker separately. The worker alone is about 1.38 MB before transfer compression.
+The renderer costs 322.79 kB (78.07 kB gzip) when needed. Chromium with WebGL disabled fetched only the Vanilla entry and Three.js core at startup. The alternate SVG covers load when the reader selects their preset in **Images**. The PDF edition loads the adapter, PDF.js and the worker separately. The worker alone is about 1.38 MB before transfer compression.
 
 ## Release checks that still need hardware or source material
 

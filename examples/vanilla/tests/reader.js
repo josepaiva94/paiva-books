@@ -1,5 +1,5 @@
 import { createPdfSource } from '@paiva-books/core/pdf';
-import { installSettingsFallback } from '@paiva-books/example-shared';
+import { createBrandPresets, installSettingsFallback } from '@paiva-books/example-shared';
 import { createSamplePdfBytes } from '../../shared/src/courtyard';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { AudioController } from '@paiva-books/core';
@@ -111,6 +111,74 @@ function fallback() {
   }
 }
 
+async function checkBindings(book) {
+  const stiffness = Object.fromEntries(createBrandPresets().map(p => [p.id, p.physics.paperStiffness]));
+  assert(stiffness['atelier-luxury'] > stiffness['nordic-minimal'] &&
+    stiffness['nordic-minimal'] > stiffness['enterprise-secure'] &&
+    stiffness['enterprise-secure'] > stiffness['vogue-magazine'], 'Paper weights');
+  const stage = book.shadowRoot.querySelector('[data-pb-root]');
+  const label = () => stage.querySelector('[data-pb-canvas]')?.getAttribute('aria-label');
+  const source = book.source;
+  const select = id => {
+    query(`[data-preset-id="${id}"]`).click();
+    assert(book.source === source, 'Changing bindings replaced the book');
+    return book.materials;
+  };
+  const lined = (materials, color) => ['front', 'back'].every(side =>
+    materials.endpapers[side].pattern === 'solid' && materials.endpapers[side].color === color);
+  const checkPrint = async (front, back) => {
+    await until(() => label()?.includes(front), 'Missing front cover ' + front);
+    assert(source.getPageAlt(7).includes(back), 'Missing back cover ' + back);
+    for (const index of [0, 7]) {
+      const print = await book.instance.renderPagePreview(index);
+      try {
+        assert(print?.width > 0 && print.width / print.height === 5 / 7, 'Cover preview aspect ratio');
+        const pixel = print.surface.getContext('2d').getImageData(1, 1, 1, 1).data;
+        assert(pixel[3] === 255, 'Cover artwork does not reach the trim');
+      } finally {
+        print?.release?.();
+      }
+    }
+  };
+  const original = label();
+  const nordic = select('nordic-minimal');
+  await checkPrint('pale blue linen', 'Arch and sun');
+  assert(nordic.cover.finish === 'linen' && nordic.paper.finish === 'uncoated' &&
+    nordic.boardOverhang < 0.01 && lined(nordic, nordic.cover.color) &&
+    nordic.pageEdges.color === nordic.paper.tint, 'Nordic trim and stock');
+
+  const report = select('enterprise-secure');
+  await checkPrint('Confidential board report', 'Confidential');
+  assert(report.cover.finish === 'matte' && !report.spine.rounded &&
+    report.boardOverhang < nordic.boardOverhang && lined(report, report.paper.tint) &&
+    report.pageEdges.style === 'natural' && report.pageEdges.color === report.paper.tint,
+    'Report trim and stock');
+  assert(book.branding.watermark.enabled && book.branding.watermark.excludeCovers &&
+    stage.dataset.pbPrintBlocked === 'true', 'Report markings and print guard');
+
+  await book.instance.goToPage(1, { animate: false });
+  let reloaded = false;
+  book.addEventListener('pb-ready', () => { reloaded = true; }, { once: true });
+  const atelier = select('atelier-luxury');
+  assert(atelier.cover.finish === 'leather' && atelier.spine.rounded &&
+    atelier.boardOverhang > nordic.boardOverhang && atelier.boardOverhang < 0.015 &&
+    lined(atelier, atelier.cover.color) && atelier.pageEdges.style === 'gilded',
+    'Atelier board and gilding');
+  assert(!book.branding.watermark.enabled && !stage.hasAttribute('data-pb-print-blocked'),
+    'Report markings remained active');
+  await until(() => reloaded && label()?.includes('Light & Shadow'), 'Lost the open spread during a binding change');
+  await book.instance.goToPage(0, { animate: false });
+  await until(() => label() === original, 'Original cover was not restored');
+  checks.push('hardcover trim, cover labels, print guard and reading position');
+  const magazine = select('vogue-magazine');
+  await checkPrint('Light and Shadow', 'issue 42');
+  assert(magazine.cover.finish === 'glossy' && magazine.boardOverhang === 0, 'Magazine trim');
+  assert(magazine.pageEdges.style === 'natural' && magazine.pageEdges.color === magazine.paper.tint &&
+    magazine.endpapers.front.color === magazine.paper.tint && magazine.endpapers.back.color === magazine.paper.tint,
+    'Magazine edges should match the paper');
+  checks.push('flush magazine edges');
+}
+
 async function run() {
   resize(1360, 850);
   await until(() => page() === 1 && query('canvas[aria-label*="Architectura"]'), 'Image cover');
@@ -166,13 +234,7 @@ async function run() {
   assert(frame.contentWindow.getComputedStyle(toolbar).position === 'absolute' &&
     toolbar.querySelector('.pb-more').offsetWidth > 0, 'Shadow styles unavailable');
   checks.push('edition switching and element styles');
-  query('[data-preset-id="vogue-magazine"]').click();
-  const magazine = query('paiva-book').materials;
-  assert(magazine.cover.finish === 'glossy' && magazine.boardOverhang === 0, 'Magazine trim');
-  assert(magazine.pageEdges.style === 'natural' && magazine.pageEdges.color === magazine.paper.tint &&
-    magazine.endpapers.front.color === magazine.paper.tint && magazine.endpapers.back.color === magazine.paper.tint,
-    'Magazine edges should match the paper');
-  checks.push('flush magazine edges');
+  await checkBindings(query('paiva-book'));
   frame.parentElement.remove();
   status.textContent = 'Checking a 120-page document and synthesizing a page turn…';
   await longDocument();

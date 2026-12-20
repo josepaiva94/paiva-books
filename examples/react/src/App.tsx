@@ -20,6 +20,7 @@ export function App() {
   const activePreset = presets[presetIdx]!;
 
   const source = useMemo(() => createExampleSource(sourceKind, pdfWorkerUrl), [sourceKind]);
+  useEffect(() => source.setCovers?.(activePreset.covers, bookRef.current), [source, activePreset]);
 
   return (
     <div className="layout">
@@ -82,6 +83,7 @@ export function App() {
           page={page}
           theme={activePreset.theme}
           materials={activePreset.materials}
+          physics={activePreset.physics}
           branding={activePreset.branding}
           style={{ width: '100%', height: '100%' }}
           onPageChange={(e) => setPage(e.page)}

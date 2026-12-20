@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="800" height="1120" viewBox="0 0 800 1120" fill="#eff5f8"
+     font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+  <title>Architectura, volume IV. Confidential board report.</title>
+  <rect width="800" height="1120" fill="#1e3346"/>
+  <path fill="#78d8c6" d="M86 110V86l11-6v30zm17 0V77l11-6v39zm17 0V68l11-6v48z"/>
+  <text x="149" y="106" font-size="25" letter-spacing="3" font-weight="600">ATELIER PRESS</text>
+  <text x="724" y="106" font-size="21" letter-spacing="3" text-anchor="end" fill="#8de0d1">CONFIDENTIAL</text>
+  <path stroke="#688196" stroke-width="2" d="M86 149H724"/>
+
+  <text x="81" y="321" font-size="99" font-weight="500" letter-spacing="-3">Architectura</text>
+  <text x="86" y="387" font-size="34" fill="#b7c9d6">Board report  /  Volume IV</text>
+
+  <defs>
+    <g id="floor" stroke-width="2.5" stroke-linejoin="round">
+      <path d="M-65 840L465 545 903 789 372 1085Z" fill="#233e52"/>
+      <path d="M-65 840L372 1085 903 789v13L372 1098-65 853Z" fill="#1e3346"/>
+      <path d="M175 808L465 646 695 774 405 936Z" fill="#1e3346"/>
+      <path d="M175 808L405 936 695 774V608M405 936V770M175 808V642" fill="none" stroke-dasharray="6 8"/>
+    </g>
+  </defs>
+  <g stroke="#6891a7">
+    <use xlink:href="#floor" y="318"/>
+    <use xlink:href="#floor" y="212"/>
+    <use xlink:href="#floor" y="106"/>
+    <use xlink:href="#floor" stroke="#81d3c7"/>
+  </g>
+</svg>

@@ -23,6 +23,7 @@ let soundEnabled = true;
 
 let activeBook: PaivaBook | null = null;
 let activeElement: PaivaBookElement | null = null;
+let activeSource: ReturnType<typeof createExampleSource> | undefined;
 
 const stage = document.getElementById('stage')!;
 const presetList = document.getElementById('preset-list')!;
@@ -45,12 +46,15 @@ async function mountViewer() {
   stage.replaceChildren();
 
   const source = createExampleSource(sourceKind, pdfWorkerUrl);
+  activeSource = source;
+  source.setCovers?.(activePreset.covers);
 
   if (runtimeTarget === 'imperative') {
     activeBook = new PaivaBook(stage, {
       source,
       theme: activePreset.theme,
       materials: activePreset.materials,
+      physics: activePreset.physics,
       branding: activePreset.branding,
       interaction: { direction, mode: 'auto' },
       sound: { enabled: soundEnabled },
@@ -73,6 +77,7 @@ async function mountViewer() {
     el.options = {
       theme: activePreset.theme,
       materials: activePreset.materials,
+      physics: activePreset.physics,
       branding: activePreset.branding,
     };
     el.source = source;
@@ -89,20 +94,18 @@ for (const preset of presets) {
   btn.dataset.presetId = preset.id;
   btn.innerHTML = `<strong>${preset.name}</strong><small>${preset.tagline}</small>`;
   btn.addEventListener('click', () => {
+    if (activePreset === preset) return;
     activePreset = preset;
     presetLabel.textContent = preset.name;
     for (const card of presetList.querySelectorAll('.preset-card')) {
       card.ariaPressed = String(card === btn);
     }
-    if (activeBook) {
-      activeBook.setTheme(preset.theme);
-      activeBook.setMaterials(preset.materials);
-      activeBook.setBranding(preset.branding);
-    } else if (activeElement) {
-      activeElement.setTheme(preset.theme);
-      activeElement.setMaterials(preset.materials);
-      activeElement.setBranding(preset.branding);
-    }
+    const reader = activeBook ?? activeElement;
+    reader?.setTheme(preset.theme);
+    reader?.setMaterials(preset.materials);
+    reader?.setPhysics(preset.physics);
+    reader?.setBranding(preset.branding);
+    activeSource?.setCovers?.(preset.covers, reader);
   });
   presetList.appendChild(btn);
 }

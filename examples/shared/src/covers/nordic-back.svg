@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1120" viewBox="0 0 800 1120"
+     fill="#203d46" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+  <title>Atelier Press</title>
+  <rect width="800" height="1120" fill="#b3c4c7"/>
+  <circle cx="422" cy="824" r="28" fill="#bc583c"/>
+  <path d="M348 918v-60a52 52 0 0 1 104 0v60" fill="#b3c4c7"/>
+  <g stroke="#203d46" stroke-width="4" fill="none">
+    <path d="M348 918v-60a52 52 0 0 1 104 0v60"/>
+    <path d="M359 918v-60a41 41 0 0 1 82 0v60"/>
+    <path d="M370 918v-60a30 30 0 0 1 60 0v60"/>
+  </g>
+  <path d="M381 918v-60a19 19 0 0 1 38 0v60Z"/>
+  <text x="400" y="995" font-size="23" letter-spacing="7" text-anchor="middle">ATELIER PRESS</text>
+</svg>

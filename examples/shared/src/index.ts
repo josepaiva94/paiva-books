@@ -1,11 +1,19 @@
 import type {
   BookMaterialOptions,
+  ImagePageInput,
   PageSource,
   PaivaBookBranding,
   PaivaBookTheme,
+  PhysicsOptions,
 } from '@paiva-books/core';
 import { createImageSource } from '@paiva-books/core/images';
 import { createEditorialImagePages } from './architectura';
+import magazineFront from './covers/magazine.svg?no-inline';
+import magazineBack from './covers/magazine-back.svg?no-inline';
+import nordicFront from './covers/nordic.svg?no-inline';
+import nordicBack from './covers/nordic-back.svg?no-inline';
+import reportFront from './covers/report.svg?no-inline';
+import reportBack from './covers/report-back.svg?no-inline';
 
 /** Preserve the settings menu on browsers without native HTML popovers. */
 export function installSettingsFallback(): () => void {
@@ -40,13 +48,17 @@ export function installSettingsFallback(): () => void {
   };
 }
 
+type CoverPair = [front: ImagePageInput, back: ImagePageInput];
+
 export interface BrandShowcasePreset {
   id: string;
   name: string;
   tagline: string;
   theme: PaivaBookTheme;
   materials: BookMaterialOptions;
+  physics: PhysicsOptions;
   branding: PaivaBookBranding;
+  covers?: CoverPair;
 }
 
 export function escapeXml(text: string): string {
@@ -72,41 +84,27 @@ export function createBrandLogoDataUrl(
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-export function createFoilMaskCanvas(): HTMLCanvasElement | undefined {
-  if (typeof document === 'undefined') return undefined;
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 720;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return undefined;
-
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(42, 42, canvas.width - 84, canvas.height - 84);
-
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'center';
-  ctx.font = 'bold 46px Georgia, serif';
-  ctx.fillText('ATELIER', canvas.width / 2, 260);
-  ctx.font = '24px Georgia, serif';
-  ctx.fillText('EDITION IV', canvas.width / 2, 315);
-
-  ctx.beginPath();
-  ctx.arc(canvas.width / 2, 420, 44, 0, Math.PI * 2);
-  ctx.lineWidth = 6;
-  ctx.stroke();
-
-  return canvas;
-}
-
 export type Edition = 'images' | 'html' | 'pdf';
 
+interface ExampleSource extends PageSource {
+  setCovers?(covers?: CoverPair, reader?: { reload(): Promise<void> } | null): void;
+}
+
 /** Load optional editions through the reader's existing init, retry and teardown lifecycle. */
-export function createExampleSource(kind: Edition, workerSrc: string): PageSource {
-  if (kind === 'images') return createImageSource({ pages: createEditorialImagePages() });
+export function createExampleSource(kind: Edition, workerSrc: string): ExampleSource {
+  if (kind === 'images') {
+    // Change the actual pages so thumbnails, phone layouts and 2D use the same print.
+    const pages = createEditorialImagePages();
+    const last = pages.length - 1;
+    const original: CoverPair = [pages[0]!, pages[last]!];
+    const source: ExampleSource = createImageSource({ pages });
+    source.setCovers = (covers = original, reader) => {
+      if (pages[0] === covers[0] && pages[last] === covers[1]) return;
+      [pages[0], pages[last]] = covers;
+      void reader?.reload();
+    };
+    return source;
+  }
 
   let source: PageSource | undefined;
   let disposed = false;
@@ -145,14 +143,17 @@ export function createExampleSource(kind: Edition, workerSrc: string): PageSourc
   };
 }
 
-export function createBrandPresets(): BrandShowcasePreset[] {
-  const foilMask = createFoilMaskCanvas();
+function solidEndpapers(color: string): BookMaterialOptions['endpapers'] {
+  return { front: { pattern: 'solid', color }, back: { pattern: 'solid', color } };
+}
 
+export function createBrandPresets(): BrandShowcasePreset[] {
   return [
     {
       id: 'atelier-luxury',
       name: 'Atelier Luxury',
       tagline: 'Leather · Gold Foil · Gilded Edges',
+      physics: { paperStiffness: 0.68, gravitySag: 0.1, damping: 0.88 },
       theme: {
         preset: 'dark',
         lighting: 'warm',
@@ -166,21 +167,14 @@ export function createBrandPresets(): BrandShowcasePreset[] {
       materials: {
         binding: 'hardcover',
         minThickness: 0.044,
-        boardOverhang: 0.022,
-        cover: {
-          finish: 'leather',
-          color: '#0d3532',
-          foilMaskMap: foilMask,
-          foilColor: '#d4af37',
-        },
-        spine: { color: '#0d3532', rounded: true, foilColor: '#d4af37' },
-        endpapers: {
-          front: { pattern: 'marbled', color: '#123b38', accentColor: '#dea85c' },
-          back: { pattern: 'marbled', color: '#123b38', accentColor: '#dea85c' },
-        },
+        boardOverhang: 0.011,
+        boardThickness: 0.014,
+        cover: { finish: 'leather', color: '#0d3532', normalScale: 0.28 },
+        spine: { color: '#0d3532', rounded: true },
+        endpapers: solidEndpapers('#0d3532'),
         paper: { finish: 'satin', tint: '#fcf7eb', grainIntensity: 0.18 },
-        pageEdges: { style: 'gilded', color: '#d4af37' },
-        ribbonBookmark: { enabled: true, color: '#991b1b' },
+        pageEdges: { style: 'gilded', color: '#dabb79' },
+        ribbonBookmark: { enabled: true, color: '#842639', width: 0.029 },
       },
       branding: {
         title: 'Atelier Monograph',
@@ -198,23 +192,28 @@ export function createBrandPresets(): BrandShowcasePreset[] {
     {
       id: 'nordic-minimal',
       name: 'Nordic Minimal',
-      tagline: 'Linen Board · Slate Desk',
+      tagline: 'Linen · Uncoated Paper · Slate Desk',
+      physics: { paperStiffness: 0.48, gravitySag: 0.18 },
+      covers: [
+        { full: nordicFront, alt: 'Architectura, volume IV. A sun rises behind an arch on pale blue linen.' },
+        { full: nordicBack, alt: 'Atelier Press. Arch and sun emblem.' },
+      ],
       theme: {
         preset: 'light',
         lighting: 'studio',
-        backdrop: { type: 'desk', surface: 'slate', tint: '#334155' },
-        tokens: { brandPrimary: '#0284c7', radius: '10px' },
+        backdrop: { type: 'desk', surface: 'slate', tint: '#56636b' },
+        tokens: { brandPrimary: '#38586b', radius: '10px' },
       },
       materials: {
         binding: 'hardcover',
-        cover: { finish: 'linen', color: '#475569' },
-        spine: { color: '#334155', rounded: true },
-        endpapers: {
-          front: { pattern: 'grid', color: '#f1f5f9', accentColor: '#64748b' },
-          back: { pattern: 'grid', color: '#f1f5f9', accentColor: '#64748b' },
-        },
-        paper: { finish: 'uncoated', tint: '#fcfcf9', grainIntensity: 0.2 },
-        pageEdges: { style: 'natural' },
+        minThickness: 0.027,
+        boardOverhang: 0.008,
+        boardThickness: 0.01,
+        cover: { finish: 'linen', color: '#b3c4c7', normalScale: 0.38 },
+        spine: { color: '#a7babe', rounded: false },
+        endpapers: solidEndpapers('#b3c4c7'),
+        paper: { finish: 'uncoated', tint: '#fcfcf9', grainIntensity: 0.24 },
+        pageEdges: { style: 'natural', color: '#fcfcf9' },
         ribbonBookmark: { enabled: false },
       },
       branding: {
@@ -233,6 +232,11 @@ export function createBrandPresets(): BrandShowcasePreset[] {
       id: 'vogue-magazine',
       name: 'Glossy Magazine',
       tagline: 'Softcover · Glossy White Paper',
+      physics: { paperStiffness: 0.25, gravitySag: 0.3, springFrequency: 10.5 },
+      covers: [
+        { full: magazineFront, alt: 'Architectura, issue 42. Light and Shadow. Six studies in architecture.' },
+        { full: magazineBack, alt: 'Architectura, issue 42. Atelier Press.' },
+      ],
       theme: {
         preset: 'sepia',
         lighting: 'dramatic',
@@ -242,12 +246,10 @@ export function createBrandPresets(): BrandShowcasePreset[] {
       materials: {
         binding: 'softcover',
         boardOverhang: 0,
+        boardFlexibility: 0.55,
         cover: { finish: 'glossy', color: '#222629' },
         spine: { rounded: false },
-        endpapers: {
-          front: { pattern: 'solid', color: '#ffffff' },
-          back: { pattern: 'solid', color: '#ffffff' },
-        },
+        endpapers: solidEndpapers('#ffffff'),
         paper: { finish: 'glossy', tint: '#ffffff', grainIntensity: 0.05 },
         pageEdges: { style: 'natural', color: '#ffffff' },
         ribbonBookmark: { enabled: false },
@@ -267,7 +269,12 @@ export function createBrandPresets(): BrandShowcasePreset[] {
     {
       id: 'enterprise-secure',
       name: 'Enterprise DRM',
-      tagline: 'Dynamic Watermark · Print Guard',
+      tagline: 'Matte Report · Watermark · Print Guard',
+      physics: { paperStiffness: 0.39, gravitySag: 0.22, springFrequency: 12 },
+      covers: [
+        { full: reportFront, alt: 'Architectura, volume IV. Confidential board report. Atelier Press.' },
+        { full: reportBack, alt: 'Atelier Press. Confidential.' },
+      ],
       theme: {
         preset: 'dark',
         lighting: 'studio',
@@ -276,11 +283,14 @@ export function createBrandPresets(): BrandShowcasePreset[] {
       },
       materials: {
         binding: 'hardcover',
-        cover: { finish: 'matte', color: '#0f766e' },
-        spine: { color: '#115e59', rounded: true },
-        paper: { finish: 'matte', tint: '#f8fafc', grainIntensity: 0.1 },
-        pageEdges: { style: 'sprayed', color: '#0f766e' },
-        ribbonBookmark: { enabled: true, color: '#14b8a6' },
+        boardThickness: 0.006,
+        boardOverhang: 0.003,
+        cover: { finish: 'matte', color: '#1e3346' },
+        spine: { color: '#1e3346', rounded: false },
+        endpapers: solidEndpapers('#f8fafc'),
+        paper: { finish: 'matte', tint: '#f8fafc', grainIntensity: 0.08 },
+        pageEdges: { style: 'natural', color: '#f8fafc' },
+        ribbonBookmark: { enabled: false },
       },
       branding: {
         title: 'Confidential Board Deck',

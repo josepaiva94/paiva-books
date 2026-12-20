@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1120" viewBox="0 0 800 1120"
+     fill="#203d46" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+  <title>Architectura, volume IV</title>
+  <rect width="800" height="1120" fill="#b3c4c7"/>
+  <text x="90" y="158" font-size="94" letter-spacing="-4">Architectura</text>
+  <text x="96" y="219" font-size="32" letter-spacing="1">Volume IV</text>
+
+  <circle cx="545" cy="458" r="118" fill="#bc583c"/>
+  <path d="M142 915V630a258 258 0 0 1 516 0v285" fill="#b3c4c7"/>
+  <g stroke="#203d46" stroke-width="6" fill="none">
+    <path d="M142 915V630a258 258 0 0 1 516 0v285"/>
+    <path d="M161 915V630a239 239 0 0 1 478 0v285"/>
+    <path d="M180 915V630a220 220 0 0 1 440 0v285"/>
+    <path d="M199 915V630a201 201 0 0 1 402 0v285"/>
+    <path d="M218 915V630a182 182 0 0 1 364 0v285"/>
+    <path d="M237 915V630a163 163 0 0 1 326 0v285"/>
+    <path d="M256 915V630a144 144 0 0 1 288 0v285"/>
+    <path d="M275 915V630a125 125 0 0 1 250 0v285"/>
+    <path d="M294 915V630a106 106 0 0 1 212 0v285"/>
+  </g>
+  <path d="M313 915V630a87 87 0 0 1 174 0v285Z"/>
+  <text x="400" y="1034" font-size="23" letter-spacing="7" text-anchor="middle">ATELIER PRESS</text>
+</svg>

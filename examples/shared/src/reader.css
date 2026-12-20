@@ -95,6 +95,12 @@ body, h1, h2, h3 {
   outline-offset: 2px;
 }
 
+@media (forced-colors: none) {
+  [data-pb-root]:focus-visible, paiva-book::part(stage):focus-visible {
+    outline-color: var(--brass);
+  }
+}
+
 .masthead .settings {
   justify-self: end;
   display: flex;
@@ -180,9 +186,9 @@ body, h1, h2, h3 {
   box-shadow: inset 3px 0 #0003, inset 4px 0 #fff2, 0 2px 3px #0004;
 }
 
-[data-preset-id="nordic-minimal"]::before { background-color: #9baabb; }
-[data-preset-id="vogue-magazine"]::before { background-color: #222629; }
-[data-preset-id="enterprise-secure"]::before { background-color: #19897e; }
+[data-preset-id="nordic-minimal"]::before { background-color: #b3c4c7; }
+[data-preset-id="vogue-magazine"]::before { background-color: #104c70; }
+[data-preset-id="enterprise-secure"]::before { background-color: #1e3346; }
 
 .preset-card small {
   color: #c4ccc5;

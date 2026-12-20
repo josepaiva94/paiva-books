@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1120" viewBox="0 0 800 1120"
+     fill="#fffae9" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+  <title>Architectura, issue 42. Light and Shadow.</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#104c70"/><stop offset="1" stop-color="#68bfcc"/>
+    </linearGradient>
+    <linearGradient id="plaster" x2=".8" y2="1">
+      <stop stop-color="#ffefd1"/><stop offset="1" stop-color="#ebb37f"/>
+    </linearGradient>
+    <linearGradient id="shade" x2="0" y2="1">
+      <stop stop-color="#286683"/><stop offset="1" stop-color="#092b45"/>
+    </linearGradient>
+    <linearGradient id="portal">
+      <stop stop-color="#672f2d"/><stop offset="1" stop-color="#b35e43"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="1120" fill="url(#sky)"/>
+  <circle cx="542" cy="369" r="95" fill="#fff3cd"/>
+
+  <path d="M0 235L372 394V1120H0Z" fill="url(#plaster)"/>
+  <path d="M372 394L472 369V1120H372Z" fill="#be7755"/>
+  <path d="M279 559L800 316V1120H279Z" fill="#e58b59"/>
+  <path d="M368 931V771C368 524 647 375 647 621V931Z" fill="url(#portal)"/>
+  <path d="M440 931V798C440 596 647 461 647 621V931Z" fill="#592e32"/>
+  <path d="M0 436L458 783V1120H0Z" fill="url(#shade)"/>
+  <path d="M800 448L670 527V969L800 1120Z" fill="#ad573f"/>
+  <path d="M800 710L429 793V1120H800Z" fill="url(#plaster)"/>
+  <path fill="#fae5be" d="M429 817L800 749V775L429 838Z
+    M429 860L800 807V833L429 881Z M429 903L800 865V891L429 924Z
+    M429 946L800 923V949L429 967Z M429 989L800 981V1007L429 1010Z
+    M429 1032L800 1039V1065L429 1053Z M429 1075L800 1097V1120L429 1096Z"/>
+  <path d="M0 770L429 793V1120H0Z" fill="#102f46"/>
+
+  <text x="44" y="58" font-size="21" letter-spacing="5">ATELIER PRESS</text>
+  <text x="756" y="58" font-size="21" letter-spacing="4" text-anchor="end">ISSUE 42</text>
+  <text x="400" y="184" font-family="Georgia, Times New Roman, serif" font-size="130"
+        letter-spacing="-6" text-anchor="middle" textLength="724" lengthAdjust="spacingAndGlyphs">Architectura</text>
+  <text x="41" y="864" font-size="20" letter-spacing="5">SIX STUDIES</text>
+  <g font-family="Georgia, Times New Roman, serif" font-size="92" letter-spacing="-3">
+    <text x="37" y="959">Light &amp;</text>
+    <text x="37" y="1046" font-style="italic">Shadow</text>
+  </g>
+</svg>

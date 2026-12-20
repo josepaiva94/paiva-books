@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1120" viewBox="0 0 800 1120"
+     font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+  <title>Atelier Press. Confidential.</title>
+  <rect width="800" height="1120" fill="#1e3346"/>
+  <path stroke="#688196" stroke-width="2" d="M76 939H714"/>
+  <path fill="#78d8c6" d="M76 1030v-24l11-6v30zm17 0v-33l11-6v39zm17 0v-42l11-6v48z"/>
+  <text x="139" y="1026" font-size="25" letter-spacing="3" font-weight="600" fill="#eff5f8">ATELIER PRESS</text>
+  <text x="714" y="1026" font-size="21" letter-spacing="3" text-anchor="end" fill="#8de0d1">CONFIDENTIAL</text>
+</svg>
