@@ -1,6 +1,6 @@
 # PaivaBooks
 
-[Documentation](https://josepaiva94.github.io/paiva-books/) · [Live reader](https://josepaiva94.github.io/paiva-books/demo/) · [MIT licence](./LICENSE) · [José C. Paiva](https://jcpaiva.dev)
+[Documentation](https://books.jcpaiva.dev/) · [Live reader](https://books.jcpaiva.dev/demo/) · [MIT licence](./LICENSE) · [José C. Paiva](https://jcpaiva.dev)
 
 A framework-agnostic, white-label 3D interactive ebook & publication flipbook library built on **TypeScript**, **Three.js (WebGL2)**, and the **Web Audio API**.
 
@@ -123,6 +123,8 @@ const source = createImageSource({
 
 ## Documentation
 
+- [Getting started](./docs/getting-started.md) — Install the packages and mount a working reader with sample pages.
+- [Reader API](./docs/api.md) — Navigate, change settings and subscribe to events.
 - [Architecture & 3D Math](./docs/architecture.md) — Isometric conical curl equations, stack thickness, LRU cache, and disposal lifecycle.
 - [Customization & White-Labeling](./docs/customization.md) — Branding, watermarks, content protection, `--pb-*` CSS tokens, PBR book materials, i18n, and plugin hooks.
 - [Content Source Adapters](./docs/adapters.md) — PDF.js (`workerSrc`), Image Sets, HTML layouts + perspective resting DOM overlays, and custom `PageSource` creation.
@@ -133,7 +135,7 @@ const source = createImageSource({
 
 ## Publishing
 
-See the [release guide](./RELEASING.md) to prepare and inspect the three public npm packages. Run `pnpm pack:release` to build verified archives locally.
+See the [release guide](./RELEASING.md) to deploy the documentation with GitHub Pages and publish the three packages to npm. Run `pnpm pack:release` to build verified archives locally.
 
 ---
 
@@ -144,6 +146,9 @@ pnpm install
 pnpm typecheck
 pnpm build
 pnpm build:examples
+pnpm docs:dev      # Start the documentation server with a built demo.
+pnpm docs:build    # Generate and check the static site.
+pnpm docs:preview  # Serve the production documentation locally.
 pnpm test
 pnpm test:bundles
 pnpm test:browser  # Open the printed local URL in each browser, then stop with Ctrl+C.

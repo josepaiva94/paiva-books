@@ -5,7 +5,7 @@
   "keywords": ["flipbook", "ebook", "pdf", "page-turn", "three.js", "webgl", "web-components"],
   "license": "MIT",
   "author": "José C. Paiva (https://jcpaiva.dev)",
-  "homepage": "https://josepaiva94.github.io/paiva-books/",
+  "homepage": "https://books.jcpaiva.dev/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/josepaiva94/paiva-books.git",

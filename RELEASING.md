@@ -9,6 +9,18 @@ The three npm packages share a version. The root workspace, examples and documen
 3. Check that the documentation and demo links in the READMEs and package manifests resolve after deployment.
 4. Choose an unused version for all three manifests under `packages/`. The initial version in this repository is `0.1.0`.
 
+## Publish the guides and demo
+
+The [Pages workflow](./.github/workflows/pages.yml) deploys **only the static site** from `main` when the repository is public. npm releases are separate. GitHub Pages and the repository's visibility are controlled in GitHub settings.
+
+1. Once the repository is public, go to **Settings → Pages → Build and deployment** and select **GitHub Actions**.
+2. Verify `jcpaiva.dev` in the owner's GitHub account, then assign `books.jcpaiva.dev` under **Custom domain** in the repository's Pages settings. Domain verification alone does not connect the site to the repository.
+3. Keep the DNS `CNAME` for `books` pointing to `josepaiva94.github.io`. GitHub documents [the domain and HTTPS settings](https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site/managing-a-custom-domain-for-your-github-pages-site). Enable **Enforce HTTPS** as soon as the certificate is ready.
+4. Push the reviewed commits to `main` or run **Actions → Publish documentation → Run workflow** on `main`. Run it again if you change the domain. The workflow reads the current Pages path, so the project address uses `/paiva-books/` and the custom domain uses `/`.
+5. Open [the guide](https://books.jcpaiva.dev/getting-started.html) directly and refresh it. Open [the demo](https://books.jcpaiva.dev/demo/), switch to **Live PDF** and check **Text view**.
+
+For local development run `pnpm docs:dev`. Restart it after editing the library or full demo. To test the release build, use `pnpm docs:build` followed by `pnpm docs:preview`. Prefix both commands with `DOCS_BASE=/paiva-books/` to reproduce the project path. VitePress renders the Markdown in `docs/`. The build also type-checks the interactive preview and verifies links, preloaded files and the bundled PDF worker in `docs/.vitepress/dist/`.
+
 ## Build and inspect
 
 Use Node.js 24 and the pnpm version pinned in `package.json`. Run from the repository root with a clean checkout.

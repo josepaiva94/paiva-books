@@ -22,8 +22,8 @@ const source = createPlaceholderSource({ pageCount: 8 })
 </template>
 ```
 
-The page index starts at zero. The component handles cleanup on unmount. See [content sources](https://josepaiva94.github.io/paiva-books/adapters.html) to load images, HTML or a PDF.
+The page index starts at zero. The component handles cleanup on unmount. See [content sources](https://books.jcpaiva.dev/adapters.html) to load images, HTML or a PDF.
 
-[Documentation](https://josepaiva94.github.io/paiva-books/) · [Live reader](https://josepaiva94.github.io/paiva-books/demo/) · [Source](https://github.com/josepaiva94/paiva-books)
+[Documentation](https://books.jcpaiva.dev/) · [Live reader](https://books.jcpaiva.dev/demo/) · [Source](https://github.com/josepaiva94/paiva-books)
 
 MIT © [José C. Paiva](https://jcpaiva.dev)
