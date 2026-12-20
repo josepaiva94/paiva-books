@@ -222,6 +222,9 @@ All UI sections expose CSS Shadow DOM parts (`part="ui"`, `part="toolbar"`, `par
 - **Shadow Parts:** `::part(stage)`, `::part(ui)`, `::part(toolbar)`, `::part(progress)`, `::part(toc)`, `::part(thumbnails)`, `::part(splash)`, `::part(bookplate)`, `::part(brand)`, `::part(error)`, `::part(empty)`
 
 ### React (`@paiva-books/react`) & Vue (`@paiva-books/vue`)
+
+Keep the source object stable across renders. The React component and hook create the reader one microtask after the mount effect, allowing the Strict Mode probe to clean up before the reader takes ownership of the source. Wait for readiness before calling methods through a ref. Replacing the source or unmounting a live reader disposes the previous source.
+
 - **React:** Pass `renderToolbar`, `renderLoading`, `renderToc`, `renderThumbnails`, `renderEmptyState`, `renderErrorState`, or `renderBookplate`; each renders inside its matching UI container via `createPortal` and toggles reactively via `book.setUI()`.
 - **Vue:** Use named scoped slots (`#toolbar`, `#loading`, `#toc`, `#thumbnails`, `#emptyState`, `#errorState`, `#bookplate`); each mounts inside its matching UI container via `<Teleport>` and updates reactively.
 - Both wrappers expose `setMaterials()`, `setPhysics()`, `setInteraction()`, `reload()`, `setBookmark()`, `toggleBookmark()`, and `search()` on refs/`defineExpose` and sync `materials`, `physics`, `interaction`, `theme`, `branding`, `locale`, `sound`, `ui`, and controlled `page` / `v-model:page` reactively.

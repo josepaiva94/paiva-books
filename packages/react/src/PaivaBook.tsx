@@ -28,6 +28,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { useBookMount } from './useBookMount';
 
 export interface PaivaBookRef {
   next(): Promise<void>;
@@ -252,7 +253,7 @@ export const PaivaBook = forwardRef<PaivaBookRef, PaivaBookProps>(function Paiva
     return createDefaultUI({ ...uiOpts, slots });
   };
 
-  useEffect(() => {
+  useBookMount(source, () => {
     const el = containerRef.current;
     if (!el || typeof window === 'undefined') return;
 
@@ -321,7 +322,7 @@ export const PaivaBook = forwardRef<PaivaBookRef, PaivaBookProps>(function Paiva
       prevUiConfigRef.current = null;
       setLiveState(null);
     };
-  }, [source]);
+  });
 
   useEffect(() => {
     const book = instanceRef.current;

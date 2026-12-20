@@ -16,6 +16,7 @@ import {
 } from '@paiva-books/core';
 import { createDefaultUI } from '@paiva-books/core/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useBookMount } from './useBookMount';
 
 export interface UsePaivaBookOptions
   extends Omit<PaivaBookOptions, 'initialPage' | 'ui'> {
@@ -59,7 +60,6 @@ function resolveUIController(
 export function usePaivaBook(options: UsePaivaBookOptions) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<PaivaBookInstance | null>(null);
-  const mountedSyncRef = useRef(false);
   const [state, setState] = useState<PaivaBookState>(() => ({
     ...INITIAL_STATE,
     currentPage: options.initialPage ?? 0,
@@ -69,7 +69,7 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
     volume: options.sound?.volume ?? 0.65,
   }));
 
-  useEffect(() => {
+  useBookMount(options.source, () => {
     const el = containerRef.current;
     if (!el || typeof window === 'undefined') return;
 
@@ -78,7 +78,6 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
       ui: resolveUIController(options.ui),
     });
     instanceRef.current = book;
-    mountedSyncRef.current = false;
     setState(book.getState());
 
     const sync = () => setState(book.getState());
@@ -96,52 +95,45 @@ export function usePaivaBook(options: UsePaivaBookOptions) {
       for (const unsub of unsubs) unsub();
       book.destroy();
       instanceRef.current = null;
-      mountedSyncRef.current = false;
     };
-  }, [options.source]);
+  });
 
   useEffect(() => {
-    const book = instanceRef.current;
-    if (!book) return;
-    if (!mountedSyncRef.current) {
-      mountedSyncRef.current = true;
-      return;
-    }
-    if (options.theme) book.setTheme(options.theme);
+    if (options.theme) instanceRef.current?.setTheme(options.theme);
   }, [options.theme]);
 
   useEffect(() => {
-    if (mountedSyncRef.current && options.branding) {
+    if (options.branding) {
       instanceRef.current?.setBranding(options.branding);
     }
   }, [options.branding]);
 
   useEffect(() => {
-    if (mountedSyncRef.current && options.materials) {
+    if (options.materials) {
       instanceRef.current?.setMaterials(options.materials);
     }
   }, [options.materials]);
 
   useEffect(() => {
-    if (mountedSyncRef.current && options.physics) {
+    if (options.physics) {
       instanceRef.current?.setPhysics(options.physics);
     }
   }, [options.physics]);
 
   useEffect(() => {
-    if (mountedSyncRef.current && options.interaction) {
+    if (options.interaction) {
       instanceRef.current?.setInteraction(options.interaction);
     }
   }, [options.interaction]);
 
   useEffect(() => {
-    if (mountedSyncRef.current && options.sound) {
+    if (options.sound) {
       instanceRef.current?.setSound(options.sound);
     }
   }, [options.sound]);
 
   useEffect(() => {
-    if (mountedSyncRef.current && options.locale) {
+    if (options.locale) {
       instanceRef.current?.setLocale(options.locale);
     }
   }, [options.locale]);

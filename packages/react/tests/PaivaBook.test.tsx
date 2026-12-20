@@ -3,7 +3,7 @@ import { StrictMode, act, createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { PaivaBook, type PaivaBookRef } from '../src/index';
+import { PaivaBook, usePaivaBook, type PaivaBookRef } from '../src/index';
 
 function createMockSource(): PageSource & { dispose: ReturnType<typeof vi.fn> } {
   return {
@@ -44,6 +44,8 @@ describe('@paiva-books/react', () => {
     const source = createMockSource();
     const bookRef = createRef<PaivaBookRef>();
     const onReady = vi.fn();
+    const renderPage = vi.spyOn(source, 'renderPage');
+    const onSourceError = vi.fn();
 
     const root = createRoot(host);
     await act(async () => {
@@ -62,13 +64,17 @@ describe('@paiva-books/react', () => {
               </div>
             )}
             onReady={onReady}
+            onSourceError={onSourceError}
           />
         </StrictMode>,
       );
       await new Promise((r) => setTimeout(r, 30));
     });
 
-    expect(onReady).toHaveBeenCalled();
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(renderPage).toHaveBeenCalled();
+    expect(onSourceError).not.toHaveBeenCalled();
+    expect(source.dispose).not.toHaveBeenCalled();
     expect(host.querySelector('[data-testid="react-toolbar"]')?.textContent).toContain('Pages: 6');
 
     await act(async () => {
@@ -84,8 +90,33 @@ describe('@paiva-books/react', () => {
       root.unmount();
     });
 
-    // StrictMode runs mount -> cleanup -> mount, plus final unmount = 2 disposes
-    expect(source.dispose).toHaveBeenCalledTimes(2);
+    expect(source.dispose).toHaveBeenCalledTimes(1);
+    host.remove();
+  });
+
+  it('keeps the hook source alive through Strict Mode and releases each replaced source once', async () => {
+    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const first = createMockSource();
+    const second = createMockSource();
+    const init = vi.fn(async () => {});
+    first.init = init;
+    function Reader({ source }: { source: PageSource }) {
+      const { containerRef, state } = usePaivaBook({ source });
+      return <div ref={containerRef} data-ready={state.ready} />;
+    }
+
+    await act(async () => root.render(<StrictMode><Reader source={first} /></StrictMode>));
+    expect(init).toHaveBeenCalledTimes(1);
+    expect(first.dispose).not.toHaveBeenCalled();
+    expect(host.querySelector('[data-ready="true"]')).not.toBeNull();
+    await act(async () => root.render(<StrictMode><Reader source={second} /></StrictMode>));
+    expect(first.dispose).toHaveBeenCalledTimes(1);
+    expect(second.dispose).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+    expect(second.dispose).toHaveBeenCalledTimes(1);
     host.remove();
   });
 
