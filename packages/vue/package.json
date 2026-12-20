@@ -1,6 +1,6 @@
 {
   "name": "@paiva-books/vue",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Vue 3 component and composable for the PaivaBooks 3D flipbook reader.",
   "keywords": ["flipbook", "ebook", "pdf", "page-turn", "vue", "vue3"],
   "license": "MIT",

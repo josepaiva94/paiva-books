@@ -1,6 +1,6 @@
 {
   "name": "@paiva-books/core",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "A TypeScript flipbook reader for images, PDFs and HTML with 3D page turns, touch gestures and optional controls.",
   "keywords": ["flipbook", "ebook", "pdf", "page-turn", "three.js", "webgl", "web-components"],
   "license": "MIT",
