@@ -51,6 +51,8 @@ export class KeyboardA11y {
     if (!this.keyboardEnabled || this.disposed) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (isEditableTarget(e.target)) return;
+    if (e.target instanceof Element && e.target.closest('[data-pb-text]') &&
+        ['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
 
     const isRtl = this.direction === 'rtl';
 

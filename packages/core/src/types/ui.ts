@@ -7,6 +7,7 @@ export type BuiltinToolbarItemId =
   | 'toc'
   | 'thumbnails'
   | 'search'
+  | 'text-view'
   | 'bookmark'
   | 'prev'
   | 'page-counter'

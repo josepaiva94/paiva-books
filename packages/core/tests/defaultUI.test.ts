@@ -35,6 +35,64 @@ function createUiTestSource(pageCount = 6): PageSource {
 }
 
 describe('DefaultReaderUI', () => {
+  it('offers text view, keeps logical RTL order, and ignores stale text while navigating', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const context = { drawImage: vi.fn(), clearRect: vi.fn(), save: vi.fn(), restore: vi.fn() };
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(function (this: HTMLCanvasElement, type: string) {
+        return type === '2d' && this.hasAttribute('data-pb-canvas')
+          ? context as unknown as CanvasRenderingContext2D : null;
+      });
+    const source = createUiTestSource();
+    let finish!: (value: { blocks: { text: string }[] }) => void;
+    const pending = new Promise<{ blocks: { text: string }[] }>(resolve => { finish = resolve; });
+    source.getPageText = async index => index === 0 ? pending : {
+      lang: 'ar', blocks: [{ text: 'Chapter ' + index, headingLevel: 2 }, { text: '<em>word</em>' }],
+    };
+    source.getInteractiveOverlay = async () => ({
+      logicalWidth: 100, logicalHeight: 140,
+      links: [{ rect: [0, 0, 0.2, 0.1], href: 'https://example.org/', title: 'Source' }],
+    });
+    const book = new PaivaBook(host, {
+      source, ui: createDefaultUI(), interaction: { mode: 'double', direction: 'rtl' },
+    });
+    try {
+      await vi.waitFor(() => expect(book.getState().ready).toBe(true));
+      const button = host.querySelector<HTMLButtonElement>('[aria-label="Text view"][aria-pressed]')!;
+      const section = host.querySelector<HTMLElement>('[data-pb-text]')!;
+      expect(button.getAttribute('aria-pressed')).toBe('false');
+      expect(section.hasAttribute('data-pb-reflow')).toBe(false);
+      button.click();
+      expect(button.getAttribute('aria-pressed')).toBe('true');
+      expect(document.activeElement).toBe(section);
+      await book.next();
+      finish({ blocks: [{ text: 'Cover' }] });
+      await vi.waitFor(() => expect(section.querySelectorAll('h2')).toHaveLength(2));
+      expect([...section.querySelectorAll('h2')].map(h => h.textContent)).toEqual(['Chapter 1', 'Chapter 2']);
+      expect(section.textContent).not.toContain('Cover');
+      expect(section.querySelector('article')?.lang).toBe('ar');
+      expect(section.querySelector('p')?.textContent).toBe('<em>word</em>');
+      expect(section.querySelector('em')).toBeNull();
+      expect(section.querySelector('a')?.textContent).toBe('Source');
+      const scroll = new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true, cancelable: true });
+      section.dispatchEvent(scroll);
+      expect(scroll.defaultPrevented).toBe(false);
+      book.setZoom(2);
+      expect(section.style.fontSize).toBe('2.25rem');
+      book.resetView();
+      expect(section.style.fontSize).toBe('1.125rem');
+      button.click();
+      expect(book.getState().textView).toBe(false);
+      expect(section.hasAttribute('data-pb-reflow')).toBe(false);
+    } finally {
+      book.destroy();
+      getContext.mockRestore();
+      host.remove();
+    }
+    expect(host.querySelector('[data-pb-text]')).toBeNull();
+  });
+
   it('respects a stage positioned by the host stylesheet with and without the toolbar', () => {
     const style = document.createElement('style');
     style.textContent = '.book-stage { position: absolute; inset: 0 }';

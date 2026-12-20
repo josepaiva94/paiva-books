@@ -126,6 +126,26 @@
     white-space: nowrap;
   }
 
+  :where([data-pb-reflow] article p) {
+    margin-block: 0.6em;
+  }
+
+  :where([data-pb-reflow] article a, [data-pb-reflow] article button) {
+    display: block;
+    padding-block: 0.5em;
+    color: var(--pb-brand-primary, var(--_pb-brand-primary));
+    background-color: transparent;
+    font: inherit;
+    text-decoration: underline;
+    border: 0;
+    cursor: pointer;
+  }
+
+  :where([data-pb-reflow]:focus-visible) {
+    outline: 2px solid currentColor;
+    outline-offset: -4px;
+  }
+
   :where(.pb-ui-root) {
     position: absolute;
     inset: 0;

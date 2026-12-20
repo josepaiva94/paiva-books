@@ -1,6 +1,8 @@
 export interface PaivaBookLocale {
   bookRegionLabel: string;
   moreControls?: string;
+  textView?: string;
+  noPageText?: string;
   previousPage: string;
   nextPage: string;
   pageCounter: (current: string, total: number) => string;

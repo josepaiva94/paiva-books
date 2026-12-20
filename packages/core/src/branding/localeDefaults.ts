@@ -3,6 +3,8 @@ import type { PaivaBookLocale } from '../types/locale';
 export const DEFAULT_LOCALE: PaivaBookLocale = {
   bookRegionLabel: 'Interactive 3D book viewer',
   moreControls: 'More controls',
+  textView: 'Text view',
+  noPageText: 'No text is available for this page.',
   previousPage: 'Previous page',
   nextPage: 'Next page',
   pageCounter: (current, total) => `${current} / ${total}`,

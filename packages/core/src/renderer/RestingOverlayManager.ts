@@ -6,6 +6,7 @@ import {
 import { DEFAULT_LOCALE } from '../branding/localeDefaults';
 import type { PaivaBookLocale } from '../types/locale';
 import type { PageInteractiveOverlay, PageSource } from '../types/source';
+import { PageTextLayer } from './PageTextLayer';
 import type { BookRig } from './BookRig';
 import type { CameraRig } from './CameraRig';
 
@@ -29,6 +30,7 @@ const OVERLAY_INTERACTION_CSS = `
 `.trim();
 
 export class RestingOverlayManager {
+  readonly text: PageTextLayer | null;
   private readonly container: HTMLElement;
   private readonly layer: HTMLDivElement;
   private readonly leftHost: HTMLDivElement;
@@ -58,6 +60,7 @@ export class RestingOverlayManager {
     container: HTMLElement,
     onNavigatePage: (pageIndex: number) => void,
     locale: PaivaBookLocale = DEFAULT_LOCALE,
+    textMode?: 'optional' | 'required',
   ) {
     this.container = container;
     this.onNavigatePage = onNavigatePage;
@@ -77,9 +80,19 @@ export class RestingOverlayManager {
     this.rightHost = this.createSideHost('right');
     this.layer.append(this.leftHost, this.rightHost);
     this.container.appendChild(this.layer);
+    this.text = textMode ? new PageTextLayer(container, locale, onNavigatePage, textMode === 'required') : null;
+    this.layer.hidden = !!this.text?.visible;
+  }
+
+  setTextView(enabled: boolean): void {
+    if (!this.text) return;
+    this.text.setVisible(enabled);
+    this.layer.hidden = this.text.visible;
+    if (this.text.visible) this.text.root.focus({ preventScroll: true });
   }
 
   setLocale(locale: PaivaBookLocale): void {
+    this.text?.setLocale(locale);
     this.locale = locale;
   }
 
@@ -111,6 +124,8 @@ export class RestingOverlayManager {
   ): Promise<void> {
     if (this.disposed) return;
     const token = ++this.syncToken;
+    const indices = [leftPage, rightPage].filter((i): i is number => i !== null).sort((a, b) => a - b);
+    this.text?.sync(indices, source);
 
     if (!source.getInteractiveOverlay) {
       this.clearSide('left');
@@ -186,6 +201,7 @@ export class RestingOverlayManager {
     }
 
     if (overlay.links && overlay.links.length > 0) {
+      this.text?.addLinks(pageIndex, overlay.links);
       for (const link of overlay.links) {
         const [rx, ry, rw, rh] = link.rect;
         const leftPct = `${(rx * 100).toFixed(3)}%`;
@@ -199,6 +215,7 @@ export class RestingOverlayManager {
           anchor.target = '_blank';
           anchor.rel = 'noopener noreferrer';
           anchor.title = link.title ?? link.href;
+          anchor.setAttribute('aria-label', anchor.title);
           anchor.style.position = 'absolute';
           anchor.style.left = leftPct;
           anchor.style.top = topPct;
@@ -325,6 +342,7 @@ export class RestingOverlayManager {
     this.syncToken += 1;
     this.clearSide('left');
     this.clearSide('right');
+    this.text?.dispose();
     this.layer.remove();
   }
 }

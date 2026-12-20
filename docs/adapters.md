@@ -32,6 +32,10 @@ const book = new PaivaBook(container, { source });
 
 The adapter shares concurrent reads and keeps at most four pages of text per document. Extraction requires a text layer or author-provided descriptions. Scans may need OCR, and complex layouts, tables and forms may need a separate accessible edition. A PDF with no extractable text returns an empty list of blocks.
 
+The reader exposes a labeled article for each visible page in logical reading order, including in RTL books. The **Text view** control opens these articles as selectable, reflowing text with the original page navigation and zoom controls. On narrow screens the control is under **More controls**. Use `text-view` in a custom toolbar or call `book.setTextView(true)` in a headless reader. Use `book.getState().textView` to check the mode. The `textView` and `noPageText` locale keys label the control and empty pages.
+
+When neither WebGL2 nor Canvas2D is available, the reader displays page text or supplied image descriptions automatically. Sources with their own interactive HTML overlays retain those overlays. Provide meaningful image descriptions and an accessible alternative for content without text.
+
 ### Features
 - **Progressive resolution:** Neighbor spreads rasterize at `scale <= 0.65` (`preview`); resting spreads and zoomed views render up to `maxRenderDimension`.
 - **Cancellation:** Aborting an off-window page cancels the underlying PDF.js `RenderTask` immediately and calls `page.cleanup()`.

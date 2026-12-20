@@ -97,6 +97,8 @@ export interface PaivaBookState {
   panY: number;
   soundEnabled: boolean;
   volume: number;
+  /** True while readable page text replaces the graphical spread. */
+  textView?: boolean;
   isFlipping: boolean;
   bookmarkedPage: number | null;
 }
@@ -106,6 +108,7 @@ export interface PaivaBookInstance {
   prev(): Promise<void>;
   goToPage(page: number, options?: { animate?: boolean }): Promise<void>;
   reload(): Promise<void>;
+  setTextView?(enabled: boolean): void;
   setZoom(level: number, origin?: { x: number; y: number }): void;
   resetView(): void;
   setMode(mode: BookViewMode): void;

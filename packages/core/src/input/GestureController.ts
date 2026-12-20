@@ -147,7 +147,7 @@ export class GestureController {
 
     const target = e.target as Element | null;
     if (target && typeof target.closest === 'function') {
-      if (target.closest('[data-pb-ui]')) return;
+      if (target.closest('[data-pb-ui], [data-pb-text]')) return;
       if (
         target.closest('[data-pb-resting-overlay]') &&
         target.closest(INTERACTIVE_OVERLAY_SELECTOR)
@@ -499,7 +499,7 @@ export class GestureController {
 
   private readonly handleWheel = (e: WheelEvent) => {
     const target = e.target as Element | null;
-    if (target?.closest?.('.pb-drawer, [data-pb-ui]')) return;
+    if (target?.closest?.('.pb-drawer, [data-pb-ui], [data-pb-text]')) return;
 
     const shouldZoom =
       (this.pinchZoom && (e.ctrlKey || e.metaKey)) || this.wheelZoom;
@@ -590,7 +590,7 @@ export class GestureController {
 
   private updateHoverState(e: PointerEvent): void {
     const target = e.target as Element | null;
-    if (target?.closest?.('[data-pb-ui]')) {
+    if (target?.closest?.('[data-pb-ui], [data-pb-text]')) {
       this.clearHoverPeel();
       this.setCursor('');
       return;

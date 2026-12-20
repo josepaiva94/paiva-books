@@ -131,6 +131,31 @@ describe('PaivaBook engine lifecycle', () => {
     }
   });
 
+  it('uses localized text and image descriptions when neither canvas context is available', async () => {
+    const host = document.createElement('div');
+    const source = createMockSource();
+    source.getPageText = async index => ({ blocks: index === 0 ? [{ text: 'A garden' }] : [] });
+    source.getPageAlt = index => index === 1 ? 'A fountain' : undefined;
+    const render = vi.spyOn(source, 'renderPage');
+    const book = new PaivaBook(host, { source, interaction: { mode: 'single' } });
+    try {
+      await vi.waitFor(() => expect(host.querySelector('[data-pb-reflow]')?.textContent).toContain('A garden'));
+      expect(host.querySelector('canvas')?.dataset.pbRenderer).toBe('text');
+      book.setTextView(false);
+      expect(book.getState().textView).toBe(true);
+      await book.next();
+      await vi.waitFor(() => expect(host.querySelector('article')?.textContent).toContain('A fountain'));
+      await book.next();
+      await vi.waitFor(() => expect(host.querySelector('[data-pb-no-text]')).not.toBeNull());
+      book.setLocale({ noPageText: 'Sem texto', pageLabel: n => 'Página ' + n });
+      expect(host.querySelector('article')?.getAttribute('aria-label')).toBe('Página 3');
+      expect(host.querySelector('article')?.textContent).toContain('Sem texto');
+      expect(render).not.toHaveBeenCalled();
+    } finally {
+      book.destroy();
+    }
+  });
+
   it('draws the current spread in reading order with Canvas2D when WebGL2 is unavailable', async () => {
     const host = document.createElement('div');
     Object.defineProperty(host, 'clientWidth', { value: 1024 });

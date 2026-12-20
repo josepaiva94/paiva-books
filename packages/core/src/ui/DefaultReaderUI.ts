@@ -32,6 +32,7 @@ const DEFAULT_TOOLS: BuiltinToolbarItemId[] = [
   'zoom-out',
   'zoom-reset',
   'zoom-in',
+  'text-view',
   'spread-mode',
   'sound',
   'fullscreen',
@@ -109,6 +110,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
 
   private tocBtn: HTMLButtonElement | null = null;
   private thumbsBtn: HTMLButtonElement | null = null;
+  private textBtn: HTMLButtonElement | null = null;
   private searchBtn: HTMLButtonElement | null = null;
   private prevBtn: HTMLButtonElement | null = null;
   private nextBtn: HTMLButtonElement | null = null;
@@ -329,6 +331,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
     this.progressPreviewEl = null;
     this.tocBtn = null;
     this.thumbsBtn = null;
+    this.textBtn = null;
     this.searchBtn = null;
     this.prevBtn = null;
     this.nextBtn = null;
@@ -573,6 +576,20 @@ export class DefaultReaderUI implements PaivaBookUIController {
         btn.setAttribute('aria-expanded', 'false');
         if (this.searchDrawer) btn.setAttribute('aria-controls', this.searchDrawer.id);
         this.searchBtn = btn;
+        return btn;
+      }
+      case 'text-view': {
+        if (!book.getSource().getPageText || !book.setTextView ||
+            this.host?.querySelector('[data-pb-renderer="text"]')) return null;
+        const btn = this.makeIconButton(UI_ICONS.textView, locale.textView ?? 'Text view', () => {
+          this.closeTools();
+          this.closeDrawers();
+          book.setTextView?.(!book.getState().textView);
+          if (!book.getState().textView && this.toolsPanel?.contains(btn)) {
+            if (this.moreBtn && getComputedStyle(this.moreBtn).display !== 'none') this.moreBtn.focus();
+          }
+        });
+        this.textBtn = btn;
         return btn;
       }
       case 'bookmark': {
@@ -1543,6 +1560,7 @@ export class DefaultReaderUI implements PaivaBookUIController {
     const totalSpreads = this.book.getSpreadCount();
     const currentSpread = this.book.getSpreadInfo();
 
+    this.textBtn?.setAttribute('aria-pressed', String(!!state.textView));
     if (this.pageInput) {
       this.pageInput.max = String(Math.max(1, state.pageCount));
       this.pageInput.value = String(state.pageCount > 0 ? state.currentPage + 1 : 0);

@@ -206,13 +206,20 @@ export class PaivaBook implements PaivaBookInstance {
         },
       });
 
+      const needsText = this.sceneManager.canvas.dataset.pbRenderer === 'text' &&
+        (options.source.getPageText || !options.source.getInteractiveOverlay);
       this.restingOverlayManager = new RestingOverlayManager(
         this.container,
         (targetPage) => {
           void this.goToPage(targetPage, { animate: true });
         },
         this.locale,
+        needsText ? 'required' : options.source.getPageText ? 'optional' : undefined,
       );
+      if (needsText) {
+        this.sceneManager.canvas.setAttribute('aria-hidden', 'true');
+        this.state.textView = true;
+      }
 
       this.gestureController = new GestureController({
         canvas: this.sceneManager.canvas,
@@ -433,6 +440,7 @@ export class PaivaBook implements PaivaBookInstance {
     awaitOnlyPages?: number[],
   ): Promise<void> {
     if (this.destroyed || this.state.pageCount === 0) return;
+    if (this.state.textView && this.options.source.getPageText) return;
 
     const totalSpreads = this.stateModel.getTotalSpreads();
     const activeSpread = this.stateModel.getSpreadByIndex(centerSpread);
@@ -801,7 +809,7 @@ export class PaivaBook implements PaivaBookInstance {
     const targetSpread = this.stateModel.getSpreadInfo(page);
 
     const reducedMotion = this.keyboardA11y?.prefersReducedMotion() ?? false;
-    const wantsAnimate = options?.animate ?? true;
+    const wantsAnimate = !this.state.textView && (options?.animate ?? true);
     const animate3D =
       wantsAnimate && !reducedMotion && Boolean(this.sceneManager?.isWebGLAvailable());
     if (animate3D) void this.preloadSpreadWindow(targetSpread.spreadIndex);
@@ -829,10 +837,22 @@ export class PaivaBook implements PaivaBookInstance {
     await this.initializeSource();
   }
 
+  setTextView(enabled: boolean): void {
+    this.assertNotDestroyed();
+    const overlays = this.restingOverlayManager;
+    if (!overlays?.text || overlays.text.required || overlays.text.visible === enabled) return;
+    overlays.setTextView(enabled);
+    this.state = { ...this.state, textView: enabled };
+    if (!enabled) void this.preloadSpreadWindow(this.stateModel.getSpreadInfo().spreadIndex);
+    this.currentUI && this.currentUI.update?.({});
+    this.sceneManager?.requestRender();
+  }
+
   setZoom(level: number, origin?: { x: number; y: number }): void {
     this.assertNotDestroyed();
     const previousZoom = this.state.zoom;
     const clampedZoom = this.cameraRig.setZoom(level);
+    this.restingOverlayManager?.text?.layout(undefined, clampedZoom);
     if (origin && clampedZoom > 1.01) {
       this.cameraRig.setPan(origin.x, origin.y);
     }
@@ -861,6 +881,7 @@ export class PaivaBook implements PaivaBookInstance {
     this.assertNotDestroyed();
     const previousZoom = this.state.zoom;
     this.cameraRig.resetView();
+    this.restingOverlayManager?.text?.layout(undefined, 1);
     this.state = {
       ...this.state,
       zoom: 1,
@@ -1024,6 +1045,7 @@ export class PaivaBook implements PaivaBookInstance {
   setStageInset(inset: StageInset): void {
     this.assertNotDestroyed();
     this.cameraRig.setStageInset(inset);
+    this.restingOverlayManager?.text?.layout(inset);
     this.sceneManager?.requestRender();
   }
 

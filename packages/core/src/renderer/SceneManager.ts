@@ -111,8 +111,12 @@ export class SceneManager {
       // Keep reading and navigating possible on devices without WebGL2.
       this.renderer?.dispose();
       this.renderer = null;
-      this.flatContext = this.canvas.getContext('2d');
-      if (this.flatContext) this.canvas.dataset.pbRenderer = '2d';
+      try {
+        this.flatContext = this.canvas.getContext('2d');
+      } catch {
+        this.flatContext = null;
+      }
+      this.canvas.dataset.pbRenderer = this.flatContext ? '2d' : 'text';
       const error =
         err instanceof Error ? err : new Error('WebGL2 rendering context unavailable.');
       options.onWebGLError?.(error);
