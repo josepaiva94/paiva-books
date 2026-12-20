@@ -50,6 +50,7 @@ Each turnable sheet uses a single `48 × 32` subdivided unit plane (`x ∈ [0, 1
 - Interior sheet count $S$ drives clamped block thickness (`minThickness` to `maxThickness`), split dynamically into `leftHeight` and `rightHeight`.
 - `PageStackMesh` fans the lower leaves within the board overhang. The edge shader uses pixel derivatives to fade individual lines when they would alias.
 - The camera reserves space for the lifted sheet and toolbar at normal zoom. Its aim follows the boards as the book closes. Contact shadows track the resting boards and respect `lighting.castShadows`.
+- The ESM renderer tests the actual canvas for a WebGL2 context before importing the renderer and studio lighting. Source initialization and the module request run concurrently. A late module cannot mount after teardown. If a browser locks the canvas to WebGL and startup then fails, a second surface draws the 2D pages while the original canvas remains the input target. The single-file UMD build still expects an external Three.js global.
 - If WebGL2 initialization fails and Canvas2D is available, the renderer draws the cached page images using the projected page bounds. Links, page navigation, zoom and pan remain available. This mode omits the 3D materials, curl and ribbon.
 - `CoverMesh` links front and back boards to a rounded or flat spine via `getOpenFactor()`, smoothly lifting the closed cover board onto the stack thickness and keeping outer `-Y` cover UVs upright in both LTR and RTL.
 

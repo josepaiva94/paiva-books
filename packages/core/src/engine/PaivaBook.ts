@@ -370,7 +370,7 @@ export class PaivaBook implements PaivaBookInstance {
   private async initializeSource(): Promise<void> {
     const token = ++this.initToken;
     try {
-      await this.options.source.init?.();
+      await Promise.all([this.options.source.init?.(), this.sceneManager?.ready]);
       if (this.destroyed || token !== this.initToken) return;
 
       const pageCount = Math.max(0, await this.options.source.getPageCount());

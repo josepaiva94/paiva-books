@@ -156,6 +156,60 @@ describe('PaivaBook engine lifecycle', () => {
     }
   });
 
+  it('avoids loading the WebGL renderer when no context exists or the host was removed', async () => {
+    const createRenderer = vi.fn();
+    const load = vi.fn(() => ({ createRenderer, createStudioEnvironment: vi.fn() }));
+    vi.doMock('../src/renderer/webgl', load);
+    const host = document.createElement('div');
+    let supported = false;
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(type => type === 'webgl2' && supported ? {} as WebGL2RenderingContext : null);
+    try {
+      const first = new PaivaBook(host, { source: createMockSource() });
+      await new Promise(resolve => first.on('ready', resolve));
+      expect(load).not.toHaveBeenCalled();
+      first.destroy();
+      supported = true;
+      const second = new PaivaBook(host, { source: createMockSource() });
+      second.destroy();
+      await vi.waitFor(() => expect(load).toHaveBeenCalledOnce());
+      expect(createRenderer).not.toHaveBeenCalled();
+      expect(host.querySelector('canvas')).toBeNull();
+    } finally {
+      context.mockRestore();
+      vi.doUnmock('../src/renderer/webgl');
+    }
+  });
+
+  it('recovers on a clean 2D surface if WebGL setup fails after acquiring a context', async () => {
+    const createRenderer = vi.fn(() => { throw new Error('Renderer setup failed'); });
+    vi.doMock('../src/renderer/webgl', () => ({ createRenderer, createStudioEnvironment: vi.fn() }));
+    const host = document.createElement('div');
+    const drawImage = vi.fn();
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(function (this: HTMLCanvasElement, type: string) {
+        if (type === 'webgl2') return {} as WebGL2RenderingContext;
+        if (type === '2d' && this.getAttribute('aria-hidden') === 'true') {
+          return { drawImage, save: vi.fn(), restore: vi.fn(), clearRect: vi.fn() } as unknown as CanvasRenderingContext2D;
+        }
+        return null;
+      });
+    const book = new PaivaBook(host, { source: createMockSource() });
+    try {
+      await vi.waitFor(() => expect(drawImage).toHaveBeenCalled());
+      expect(createRenderer).toHaveBeenCalledOnce();
+      expect(host.querySelector('canvas')?.dataset.pbRenderer).toBe('2d');
+      expect(host.querySelectorAll('canvas')).toHaveLength(2);
+      await book.next();
+      expect(book.getState().currentPage).toBe(1);
+    } finally {
+      context.mockRestore();
+      book.destroy();
+      vi.doUnmock('../src/renderer/webgl');
+    }
+    expect(host.querySelector('canvas')).toBeNull();
+  });
+
   it('draws the current spread in reading order with Canvas2D when WebGL2 is unavailable', async () => {
     const host = document.createElement('div');
     Object.defineProperty(host, 'clientWidth', { value: 1024 });

@@ -17,6 +17,7 @@ export interface SceneManagerOptions {
 
 export class SceneManager {
   readonly canvas: HTMLCanvasElement;
+  readonly ready: Promise<void>;
   readonly scene: THREE.Scene;
   readonly lightingRig: LightingRig;
 
@@ -28,6 +29,7 @@ export class SceneManager {
   private readonly onResize?: (width: number, height: number) => void;
 
   private renderer: THREE.WebGLRenderer | null = null;
+  private fallbackCanvas: HTMLCanvasElement | null = null;
   private flatContext: CanvasRenderingContext2D | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private envTexture: THREE.Texture | null = null;
@@ -91,37 +93,7 @@ export class SceneManager {
     this.canvas.setAttribute('data-pb-canvas', '');
     this.container.appendChild(this.canvas);
 
-    try {
-      this.renderer = new THREE.WebGLRenderer({
-        canvas: this.canvas,
-        antialias: true,
-        alpha: true,
-        powerPreference: 'high-performance',
-      });
-      this.renderer.setPixelRatio(
-        Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, this.maxPixelRatio),
-      );
-      this.renderer.toneMapping = THREE.NeutralToneMapping;
-      this.renderer.toneMappingExposure = 1.0;
-      this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-      this.renderer.shadowMap.enabled = true;
-      this.renderer.shadowMap.type = THREE.PCFShadowMap;
-      this.defaultEnvRT = this.createStudioEnvironment(this.renderer);
-    } catch (err) {
-      // Keep reading and navigating possible on devices without WebGL2.
-      this.renderer?.dispose();
-      this.renderer = null;
-      try {
-        this.flatContext = this.canvas.getContext('2d');
-      } catch {
-        this.flatContext = null;
-      }
-      this.canvas.dataset.pbRenderer = this.flatContext ? '2d' : 'text';
-      const error =
-        err instanceof Error ? err : new Error('WebGL2 rendering context unavailable.');
-      options.onWebGLError?.(error);
-    }
-
+    this.ready = this.initializeRenderer(options.onWebGLError);
     this.applyStageBackdrop(options.resolvedTheme);
 
     this.canvas.addEventListener('webglcontextlost', this.onContextLost);
@@ -137,40 +109,45 @@ export class SceneManager {
     }
 
     this.resize(true);
-    if (this.renderer) {
-      this.requestRender();
-    }
   }
 
-  private createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget | null {
+  private async initializeRenderer(onError?: (error: Error) => void): Promise<void> {
+    let gl: WebGL2RenderingContext | null = null;
     try {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const envScene = new THREE.Scene();
-      envScene.background = new THREE.Color('#d8dde6');
-      const panelGeo = new THREE.PlaneGeometry(6, 4);
-      const topMat = new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide });
-      const topPanel = new THREE.Mesh(panelGeo, topMat);
-      topPanel.position.set(0, 4, 0);
-      topPanel.rotation.x = Math.PI / 2;
-
-      const sideMat = new THREE.MeshBasicMaterial({ color: '#f8f4ec', side: THREE.DoubleSide });
-      const leftPanel = new THREE.Mesh(panelGeo, sideMat);
-      leftPanel.position.set(-4, 2, 1);
-      leftPanel.rotation.y = Math.PI / 2;
-
-      const rightPanel = new THREE.Mesh(panelGeo, sideMat);
-      rightPanel.position.set(4, 2, 1);
-      rightPanel.rotation.y = -Math.PI / 2;
-
-      envScene.add(topPanel, leftPanel, rightPanel);
-      const rt = pmrem.fromScene(envScene, 0.04);
-      panelGeo.dispose();
-      topMat.dispose();
-      sideMat.dispose();
-      pmrem.dispose();
-      return rt;
-    } catch {
-      return null;
+      gl = this.canvas.getContext('webgl2', {
+        alpha: true, antialias: true, powerPreference: 'high-performance',
+      });
+      if (!gl) throw new Error('WebGL2 rendering context unavailable.');
+      const { createRenderer, createStudioEnvironment } = await import('./webgl');
+      if (this.disposed) return;
+      this.renderer = createRenderer(this.canvas, gl);
+      this.defaultEnvRT = createStudioEnvironment(this.renderer);
+      // A custom environment may have loaded while the renderer was in flight.
+      if (!this.scene.environment && this.defaultEnvRT) {
+        this.scene.environment = this.defaultEnvRT.texture;
+        this.scene.environmentIntensity = 0.42;
+      }
+      this.resize(true);
+    } catch (error) {
+      if (this.disposed) return;
+      this.renderer?.dispose();
+      this.renderer = null;
+      if (gl) {
+        // A canvas locked to WebGL cannot supply a 2D context. Keep it as the
+        // input target and paint the fallback directly above it.
+        this.fallbackCanvas = document.createElement('canvas');
+        this.fallbackCanvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+        this.fallbackCanvas.setAttribute('aria-hidden', 'true');
+        this.canvas.after(this.fallbackCanvas);
+      }
+      try {
+        this.flatContext = (this.fallbackCanvas ?? this.canvas).getContext('2d');
+      } catch {
+        this.flatContext = null;
+      }
+      this.canvas.dataset.pbRenderer = this.flatContext ? '2d' : 'text';
+      if (gl) this.resize(true);
+      onError?.(error instanceof Error ? error : new Error(String(error)));
     }
   }
 
@@ -254,14 +231,15 @@ export class SceneManager {
       this.renderer.setPixelRatio(dpr);
       this.renderer.setSize(width, height, false);
     } else if (this.flatContext) {
-      this.canvas.width = Math.round(width * dpr);
-      this.canvas.height = Math.round(height * dpr);
+      const surface = this.fallbackCanvas ?? this.canvas;
+      surface.width = Math.round(width * dpr);
+      surface.height = Math.round(height * dpr);
     }
     this.requestRender();
   }
 
   private drawFlatSpread(ctx: CanvasRenderingContext2D): void {
-    const { width, height } = this.canvas;
+    const { width, height } = this.fallbackCanvas ?? this.canvas;
     ctx.clearRect(0, 0, width, height);
     const point = new THREE.Vector3();
     for (const side of ['left', 'right'] as const) {
@@ -350,6 +328,8 @@ export class SceneManager {
       this.renderer = null;
     }
     this.flatContext = null;
+    this.fallbackCanvas?.remove();
+    this.fallbackCanvas = null;
     if (this.canvas.parentElement === this.container) {
       this.container.removeChild(this.canvas);
     }
