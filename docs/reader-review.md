@@ -11,6 +11,12 @@ Run `pnpm build`, then `pnpm --filter @paiva-books/example-vanilla dev`. The Rea
 3. **Live PDF** opens *The Courtyard*. Choose *The Garden* in the contents or search for “fountain”. The latter takes you to page 2. At phone widths, open **More controls** for contents and search.
 4. In Vanilla, switch the direction and check both the paper edges and the keyboard arrows. Switch between the imperative reader and `<paiva-book>`. In React and Vue, toggle the custom toolbar while reading and check that the current page is retained.
 
+## Repeatable browser checks
+
+Run `pnpm build` and `pnpm test:browser`, then open the printed loopback address in each target browser. Keep the tab in the foreground. The test builds a separate Vanilla fixture in a temporary directory. It reports its result in the page and the local terminal. Stop the fixture with Ctrl+C. The test route is excluded from normal example builds.
+
+The checks turn the cover, use the RTL keyboard shortcut, exercise 320 × 568 and 844 × 390 layouts, open the PDF text view and check search through all 120 pages of a generated PDF. They also exercise the settings fallback without native popovers and render the page-turn synthesizer into an offline audio buffer. With WebGL2 and motion enabled, inspect the captured frame for a raised sheet, continuous spine and two printed pages. The test checks that the capture contains pixels and that releasing the drag lands on the correct page.
+
 ## Findings and changes
 
 | What the reader experienced | Change | Regression coverage |

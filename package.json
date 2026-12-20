@@ -8,6 +8,7 @@
     "build:examples": "pnpm --filter \"./examples/*\" build",
     "typecheck": "pnpm --filter @paiva-books/core typecheck && pnpm --filter @paiva-books/react typecheck && pnpm --filter @paiva-books/vue typecheck",
     "test": "vitest run",
+    "test:browser": "node scripts/browser.mjs",
     "test:watch": "vitest",
     "clean": "pnpm -r exec rm -rf dist"
   },

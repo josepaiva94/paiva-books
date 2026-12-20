@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PaivaBooks browser checks</title>
+  <style>
+    body { font: 16px/1.5 system-ui; margin: 20px; background: #112320; color: #fffaf0; }
+    h1 { font: 26px Georgia, serif; }
+    section { overflow: hidden; }
+    iframe { display: block; border: 0; transform-origin: top left; }
+    canvas { max-width: 100%; }
+    [hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <h1>PaivaBooks browser checks</h1>
+  <p role="status">Opening the book…</p>
+  <section><iframe width="1360" height="850" title="Reader under test" src="/" allowfullscreen></iframe></section>
+  <canvas width="680" height="395" hidden aria-label="Page turn at the midpoint"></canvas>
+  <script type="module" src="./reader.js"></script>
+</body>
+</html>
