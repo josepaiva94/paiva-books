@@ -97,6 +97,100 @@ describe('PaivaBook engine lifecycle', () => {
     book.destroy();
   });
 
+  it('announces the current spread when a reader navigates while the cover is decoding', async () => {
+    const host = document.createElement('div');
+    const source = createMockSource(6);
+    source.getPageAlt = (i) => ['Cover', 'Morning', 'Evening'][i];
+    const render = source.renderPage;
+    let finishCover!: () => void;
+    const pending = new Promise<void>((resolve) => { finishCover = resolve; });
+    let started!: () => void;
+    const loading = new Promise<void>((resolve) => { started = resolve; });
+    source.renderPage = async (index, options) => {
+      if (index === 0) {
+        started();
+        await pending;
+      }
+      return render(index, options);
+    };
+    const book = new PaivaBook(host, { source, interaction: { mode: 'double', direction: 'rtl' } });
+    try {
+      const ready = new Promise<number>((resolve) => book.on('ready', e => resolve(e.currentPage)));
+      await loading;
+      await book.goToPage(1, { animate: false });
+      finishCover();
+      expect(await ready).toBe(1);
+      const canvas = host.querySelector('canvas')!;
+      expect(canvas.getAttribute('role')).toBe('img');
+      expect(canvas.getAttribute('aria-label')).toBe('Morning · Evening');
+      await book.goToPage(3, { animate: false });
+      expect(canvas.hasAttribute('aria-label')).toBe(false);
+    } finally {
+      finishCover();
+      book.destroy();
+    }
+  });
+
+  it('draws the current spread in reading order with Canvas2D when WebGL2 is unavailable', async () => {
+    const host = document.createElement('div');
+    Object.defineProperty(host, 'clientWidth', { value: 1024 });
+    Object.defineProperty(host, 'clientHeight', { value: 768 });
+    const drawImage = vi.fn();
+    const context = {
+      drawImage, clearRect: vi.fn(), save: vi.fn(), restore: vi.fn(),
+    } as unknown as CanvasRenderingContext2D;
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+      .mockImplementation(function (this: HTMLCanvasElement, type: string) {
+        return type === '2d' && this.hasAttribute('data-pb-canvas') ? context : null;
+      });
+    const source = createMockSource();
+    const original = source.renderPage;
+    source.renderPage = async (index, options) => {
+      const result = await original(index, options);
+      (result.surface as HTMLCanvasElement).dataset.index = String(index);
+      return result;
+    };
+    const book = new PaivaBook(host, { source, showCover: true });
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const pages = () => drawImage.mock.calls.map(([surface]) => surface.dataset.index);
+    try {
+      await new Promise<void>((resolve) => book.on('ready', () => resolve()));
+      await frame();
+      expect(host.querySelector('[data-pb-renderer="2d"]')).toBeTruthy();
+      expect(pages()).toEqual(['0']);
+      drawImage.mockClear();
+      await book.next();
+      await frame();
+      expect(pages()).toEqual(['1', '2']);
+      expect(drawImage.mock.calls[0]![1]).toBeLessThan(drawImage.mock.calls[1]![1]);
+      drawImage.mockClear();
+      book.setInteraction({ direction: 'rtl' });
+      await frame();
+      expect(pages()).toEqual(['2', '1']);
+    } finally {
+      book.destroy();
+      getContext.mockRestore();
+    }
+    expect(host.querySelector('canvas')).toBeNull();
+  });
+
+  it('loads the visible spread, covers and closest neighbours within the cache budget', async () => {
+    const source = createMockSource(24);
+    const render = vi.spyOn(source, 'renderPage');
+    const book = new PaivaBook(document.createElement('div'), {
+      source, initialPage: 9, interaction: { mode: 'double' }, showCover: true, textureCacheSize: 8,
+    });
+    try {
+      await new Promise<void>((resolve) => book.on('ready', () => resolve()));
+      const calls = render.mock.calls;
+      expect(calls.map(([index]) => index).sort((a, b) => a - b)).toEqual([0, 7, 8, 9, 10, 11, 12, 23]);
+      expect(calls.filter(([, opts]) => opts.quality === 'full').map(([index]) => index))
+        .toEqual([9, 10, 0, 23]);
+    } finally {
+      book.destroy();
+    }
+  });
+
   it('runs plugin render pipeline, sound updates, and branding updates safely', async () => {
     const container = document.createElement('div');
     Object.defineProperty(container, 'clientWidth', { value: 1024 });

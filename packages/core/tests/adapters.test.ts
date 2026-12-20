@@ -39,12 +39,15 @@ describe('ImagePageSource', () => {
             thumb: 'https://example.com/p1-thumb.jpg',
             full: 'https://example.com/p1-full.jpg',
             aspectRatio: 0.7,
+            alt: 'The orchard',
           },
           'https://example.com/p2.jpg',
         ],
       });
 
       expect(source.getPageCount()).toBe(2);
+      expect(source.getPageAlt?.(0)).toBe('The orchard');
+      expect(source.getPageAlt?.(1)).toBeUndefined();
       expect(await source.getPageAspectRatio(0)).toBe(0.7);
 
       const previewRes = await source.renderPage(0, { scale: 0.5, quality: 'preview' });

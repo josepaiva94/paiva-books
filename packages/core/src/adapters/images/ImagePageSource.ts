@@ -61,6 +61,11 @@ export class ImagePageSource implements PageSource {
     return this.pages.length;
   }
 
+  getPageAlt(index: number): string | undefined {
+    const entry = this.pages[index];
+    return entry && typeof entry === 'object' && 'alt' in entry ? entry.alt : undefined;
+  }
+
   async getPageAspectRatio(index: number): Promise<number> {
     const cached = this.aspectRatios.get(index);
     if (cached && cached > 0) return cached;

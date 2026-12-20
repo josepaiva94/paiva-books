@@ -140,6 +140,9 @@ export class PaivaBook implements PaivaBookInstance {
         },
         onFlipStart: (payload) => {
           this.state = { ...this.state, isFlipping: true };
+          if (payload.corner !== 'programmatic') {
+            void this.preloadSpreadWindow(this.stateModel.getSpreadInfo(payload.toPage).spreadIndex);
+          }
           this.restingOverlayManager?.setVisible(false);
           this.triggerFlipStartAudio(payload);
           this.sceneManager?.requestRender();
@@ -402,13 +405,15 @@ export class PaivaBook implements PaivaBookInstance {
       }
       if (this.destroyed || token !== this.initToken) return;
 
-      void this.syncRestingOverlays(initialSpread);
-      this.keyboardA11y?.announceSpread(initialSpread.visiblePages, pageCount);
+      // Navigation or an auto-layout resize can complete during the first render.
+      const currentSpread = this.stateModel.getSpreadInfo();
+      void this.syncRestingOverlays(currentSpread);
+      this.keyboardA11y?.announceSpread(currentSpread.visiblePages, pageCount);
       this.sceneManager?.requestRender();
 
       this.bus.emit('ready', {
         pageCount,
-        currentPage: initialSpread.canonicalPage,
+        currentPage: currentSpread.canonicalPage,
         mode: this.state.mode,
         aspectRatio: this.currentAspectRatio,
       });
@@ -431,30 +436,29 @@ export class PaivaBook implements PaivaBookInstance {
 
     const totalSpreads = this.stateModel.getTotalSpreads();
     const activeSpread = this.stateModel.getSpreadByIndex(centerSpread);
-    const activePages = new Set<number>(activeSpread.visiblePages);
-    const pinnedPages = new Set<number>(activeSpread.visiblePages);
-    const windowPages = new Set<number>();
+    // A turn still displays its origin while the destination is loading.
+    const pinnedPages = new Set([...activeSpread.visiblePages, ...this.state.visiblePages]);
 
     if (this.stateModel.getShowCover() && this.state.pageCount > 0) {
       pinnedPages.add(0);
-      windowPages.add(0);
       if (this.state.pageCount >= 2 && this.state.pageCount % 2 === 0) {
         const backIdx = this.state.pageCount - 1;
         pinnedPages.add(backIdx);
-        windowPages.add(backIdx);
       }
     }
 
-    for (let offset = -2; offset <= 2; offset++) {
+    const windowPages = new Set(pinnedPages);
+    for (const offset of [1, -1, 2, -2]) {
       const idx = centerSpread + offset;
       if (idx < 0 || idx >= totalSpreads) continue;
       const spread = this.stateModel.getSpreadByIndex(idx);
       for (const p of spread.visiblePages) {
+        if (windowPages.size >= this.textureCache.getMaxSize()) break;
         windowPages.add(p);
       }
     }
 
-    this.textureCache.setPinnedPages(pinnedPages);
+    this.textureCache.setPinnedPages(pinnedPages, (idx) => this.bookRig.setPageTexture(idx, null));
     this.textureCache.abortOutsideWindow(windowPages);
 
     const dpr =
@@ -468,7 +472,7 @@ export class PaivaBook implements PaivaBookInstance {
     const awaitedTasks: Array<Promise<void>> = [];
 
     for (const pageIdx of windowPages) {
-      const isPriority = activePages.has(pageIdx) || pinnedPages.has(pageIdx);
+      const isPriority = pinnedPages.has(pageIdx);
       const quality: PageRenderQuality = isPriority ? 'full' : 'preview';
       const scale = isPriority ? fullScale : 0.65;
       const task = this.ensureCachedPage(pageIdx, scale, quality);
@@ -499,7 +503,7 @@ export class PaivaBook implements PaivaBookInstance {
           },
         },
       );
-      if (tex && !this.destroyed) {
+      if (tex && !this.destroyed && this.textureCache.isCurrent(pageIndex, tex)) {
         this.bookRig.setPageTexture(pageIndex, tex);
         this.sceneManager?.requestRender();
       }
@@ -649,11 +653,24 @@ export class PaivaBook implements PaivaBookInstance {
   private async syncRestingOverlays(spread: SpreadInfo): Promise<void> {
     if (!this.restingOverlayManager || this.destroyed) return;
     try {
+      const canvas = this.sceneManager?.canvas;
+      const source = this.options.source;
+      if (canvas && source.getPageAlt) {
+        const label = spread.visiblePages.map((i) => source.getPageAlt?.(i)?.trim()).filter(Boolean).join(' · ');
+        if (label) {
+          canvas.setAttribute('role', 'img');
+          canvas.setAttribute('aria-label', label);
+        } else {
+          canvas.removeAttribute('role');
+          canvas.removeAttribute('aria-label');
+        }
+      }
       await this.restingOverlayManager.syncSpread(
         spread.physicalLeftPage,
         spread.physicalRightPage,
-        this.options.source,
+        source,
       );
+      if (this.destroyed || this.state.isFlipping) return;
       this.restingOverlayManager.setVisible(true);
       this.restingOverlayManager.updateProjection(
         this.cameraRig,
@@ -782,12 +799,12 @@ export class PaivaBook implements PaivaBookInstance {
     }
 
     const targetSpread = this.stateModel.getSpreadInfo(page);
-    void this.preloadSpreadWindow(targetSpread.spreadIndex);
 
     const reducedMotion = this.keyboardA11y?.prefersReducedMotion() ?? false;
     const wantsAnimate = options?.animate ?? true;
     const animate3D =
       wantsAnimate && !reducedMotion && Boolean(this.sceneManager?.isWebGLAvailable());
+    if (animate3D) void this.preloadSpreadWindow(targetSpread.spreadIndex);
 
     if (wantsAnimate && reducedMotion && targetSpread.canonicalPage !== this.state.currentPage) {
       this.triggerReducedMotionCrossfade();
@@ -931,7 +948,7 @@ export class PaivaBook implements PaivaBookInstance {
       }
     }
     if (this.currentUI) {
-      this.currentUI.update?.(branding.watermark !== undefined ? {} : {});
+      this.currentUI.update?.({});
     }
   }
 
@@ -981,6 +998,7 @@ export class PaivaBook implements PaivaBookInstance {
         currentPage: spread.canonicalPage,
         visiblePages: spread.visiblePages,
       };
+      void this.preloadSpreadWindow(spread.spreadIndex);
       void this.syncRestingOverlays(spread);
       this.sceneManager?.requestRender();
       if (this.currentUI) this.currentUI.update?.({});

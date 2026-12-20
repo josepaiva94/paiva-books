@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { Vector2 } from 'three';
+import { createPageCurlUniforms, setPageMaps } from '../src/renderer/shaders/pageCurl.glsl';
 import { TextureCache, isAbortError } from '../src/engine/TextureCache';
 import type { PageRenderResult } from '../src/types/source';
 
@@ -54,6 +56,57 @@ describe('TextureCache', () => {
     expect(release0).toHaveBeenCalledTimes(1);
     expect(release1).toHaveBeenCalledTimes(1);
     expect(release3).toHaveBeenCalledTimes(1);
+  });
+
+  it('never returns a released texture and trims temporary pins after landing', async () => {
+    const cache = new TextureCache(2);
+    const release = vi.fn();
+    const evict = vi.fn();
+    cache.setPinnedPages([0, 1]);
+    const render = async () => makeRenderResult(1, 'full');
+    const first = await cache.ensurePage(0, 1, 'full', render);
+    await cache.ensurePage(1, 1, 'full', render);
+    const overflow = await cache.ensurePage(2, 1, 'preview', async () =>
+      makeRenderResult(1, 'preview', release),
+    );
+    expect(overflow).toBeNull();
+    expect(release).toHaveBeenCalledOnce();
+    expect(cache.isCurrent(0, first!)).toBe(true);
+    cache.setPinnedPages([0, 1, 2]);
+    await cache.ensurePage(2, 1, 'full', render);
+    expect(cache.getSize()).toBe(3);
+    cache.setPinnedPages([1, 2], evict);
+    expect(evict).toHaveBeenCalledWith(0);
+    expect(cache.getSize()).toBe(2);
+    expect(cache.isCurrent(0, first!)).toBe(false);
+    cache.dispose();
+  });
+
+  it('keeps bitmap and canvas pages upright on either side of a sheet without copying', async () => {
+    class Bitmap {}
+    vi.stubGlobal('ImageBitmap', Bitmap);
+    const cache = new TextureCache();
+    try {
+      const surface = new Bitmap() as ImageBitmap;
+      const bitmap = await cache.ensurePage(0, 1, 'full', async () => ({
+        ...makeRenderResult(1, 'full'), surface,
+      }));
+      const canvas = await cache.ensurePage(1, 1, 'full', async () => makeRenderResult(1, 'full'));
+      expect(bitmap!.image).toBe(surface);
+      const uniforms = createPageCurlUniforms(1, 1.4);
+      setPageMaps(uniforms, bitmap, canvas);
+      const top = new Vector2(0.75, 1);
+      expect(top.clone().applyMatrix3(uniforms.uFrontTransform.value).y).toBe(0);
+      expect(top.clone().applyMatrix3(uniforms.uBackTransform.value).y).toBe(1);
+      setPageMaps(uniforms, canvas, bitmap);
+      expect(top.clone().applyMatrix3(uniforms.uFrontTransform.value).y).toBe(1);
+      expect(top.clone().applyMatrix3(uniforms.uBackTransform.value).y).toBe(0);
+      setPageMaps(uniforms, null);
+      expect(top.clone().applyMatrix3(uniforms.uBackTransform.value).y).toBe(1);
+    } finally {
+      cache.dispose();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('upgrades preview cache entries to full and higher zoomed scales', async () => {

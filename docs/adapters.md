@@ -42,7 +42,7 @@ import { createImageSource } from '@paiva-books/core/images';
 
 const source = createImageSource({
   pages: [
-    { thumb: '/p0-thumb.webp', full: '/p0.webp', aspectRatio: 0.72 },
+    { thumb: '/p0-thumb.webp', full: '/p0.webp', aspectRatio: 0.72, alt: 'A stone arcade at noon' },
     '/p1.webp',
     blobPage,
   ],
@@ -52,6 +52,8 @@ const source = createImageSource({
 ```
 
 - Uses `thumb` during `quality: 'preview'` and `full` for resting spreads.
+- Provide `alt` for images containing text or meaningful illustrations. The reader labels the canvas with the visible descriptions in reading order. Custom sources can implement `getPageAlt(index)` to supply a string or `undefined`.
+- Supply upright bitmaps. The texture cache corrects the WebGL orientation of `ImageBitmap` in UV space, preserving the original pixels for thumbnails, plugins and the Canvas2D fallback.
 - Fetches URLs with `AbortSignal`, decodes off-main-thread via `createImageBitmap()` when supported (falling back to `HTMLImageElement`), and closes owned bitmaps / revokes object URLs upon LRU eviction or `dispose()`.
 
 ---

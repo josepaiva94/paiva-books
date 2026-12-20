@@ -59,9 +59,9 @@ Each turnable sheet uses a single `48 × 32` subdivided unit plane (`x ∈ [0, 1
 
 `TextureCache` (`packages/core/src/engine/TextureCache.ts`) keeps GPU memory bounded even for large PDFs:
 
-- **Pinned pages:** Active spread pages and visible covers are pinned so LRU eviction never drops visible textures.
-- **Abort on scrub:** Moving spreads calls `abortOutsideWindow(keepPages)` to cancel off-screen fetch/PDF render tasks via `AbortSignal`.
-- **Progressive scaling:** Neighboring pages (`±1..2` spreads) rasterize quickly at `quality: 'preview'` (`scale: 0.65`); active resting pages upgrade to `quality: 'full'` and re-rasterize when zooming past `1.2x`.
+- The current spread, destination spread and covers stay pinned throughout a turn. Pins take priority over `textureCacheSize`. The cache trims excess entries when pins are released and verifies texture identity before binding asynchronous results.
+- The spare budget goes to the closest neighbors first, up to two spreads in each direction. Previews render at scale 0.65. Active pages upgrade to full quality and render again when the requested scale exceeds the cached scale by more than 25%.
+- Moving the window aborts out-of-range fetches and PDF renders. Changing layout or direction cancels old turns before their completion callbacks can settle on obsolete spreads.
 
 ---
 

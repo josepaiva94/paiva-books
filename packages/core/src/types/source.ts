@@ -54,6 +54,8 @@ export interface PageSource {
   getPageCount(): Promise<number> | number;
   /** Returns width / height ratio for a given 0-based page index */
   getPageAspectRatio(index: number): Promise<number> | number;
+  /** Accessible description of a rendered page, in logical reading order. */
+  getPageAlt?(index: number): string | undefined;
   renderPage(index: number, options: PageRenderOptions): Promise<PageRenderResult>;
   getOutline?(): Promise<OutlineItem[]>;
   getInteractiveOverlay?(index: number): Promise<PageInteractiveOverlay | null>;

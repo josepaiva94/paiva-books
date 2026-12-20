@@ -43,11 +43,17 @@ export class TextureCache {
     return this.maxSize;
   }
 
-  setPinnedPages(pages: Iterable<number>): void {
+  setPinnedPages(pages: Iterable<number>, onEvict?: (pageIndex: number) => void): void {
     this.pinnedPages.clear();
     for (const p of pages) {
       this.pinnedPages.add(p);
     }
+    // Both sides of a turn may temporarily need more than the cache budget.
+    this.evictIfNeeded(onEvict);
+  }
+
+  isCurrent(pageIndex: number, texture: THREE.Texture): boolean {
+    return this.entries.get(pageIndex)?.texture === texture;
   }
 
   get(pageIndex: number): TextureCacheEntry | undefined {
@@ -118,6 +124,14 @@ export class TextureCache {
         }
 
         const texture = new THREE.Texture(result.surface as TexImageSource);
+        // WebGL ignores UNPACK_FLIP_Y_WEBGL for ImageBitmap. Apply the same
+        // orientation in UV space without copying pixels or changing thumbnails.
+        if (typeof ImageBitmap !== 'undefined' && result.surface instanceof ImageBitmap) {
+          texture.flipY = false;
+          texture.repeat.y = -1;
+          texture.offset.y = 1;
+          texture.updateMatrix();
+        }
         texture.colorSpace = THREE.SRGBColorSpace;
         texture.anisotropy = options?.anisotropy ?? 1;
         texture.needsUpdate = true;
@@ -138,7 +152,7 @@ export class TextureCache {
         });
 
         this.evictIfNeeded(options?.onEvict);
-        return texture;
+        return this.isCurrent(pageIndex, texture) ? texture : null;
       } catch (err) {
         if (isAbortError(err) || controller.signal.aborted || this.disposed) {
           return null;
