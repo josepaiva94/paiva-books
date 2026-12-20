@@ -179,6 +179,22 @@ describe('curlMath', () => {
     }
   });
 
+  it('keeps a board flat while letting thinner sheets bend at the same angle of travel', () => {
+    const bend = (stiffness: number) => computeCurlFromDrag(0.25, 0.8, stiffness, 1.4);
+    expect(bend(1).coneAngle).toBeCloseTo(Math.PI / 2);
+    expect(bend(1).spineRotation).toBeCloseTo(Math.PI / 4);
+    expect(bend(0.25).curlIntensity).toBeGreaterThan(bend(0.68).curlIntensity);
+  });
+
+  it('keeps release travel in sync across slow phones and high-refresh displays', () => {
+    const travel = (fps: number) => {
+      let spring = { position: 0.18, velocity: 1.6 };
+      for (let i = 0; i < fps / 5; i++) spring = stepSpringDamper(spring, 1, 1 / fps, 16, 0.81).state;
+      return spring.position;
+    };
+    for (const fps of [20, 30, 60]) expect(travel(fps)).toBeCloseTo(travel(120), 6);
+  });
+
   it('converges spring-damper smoothly toward target and respects flick velocity', () => {
     let spring = { position: 0.35, velocity: 2.2 };
     for (let i = 0; i < 240; i++) {

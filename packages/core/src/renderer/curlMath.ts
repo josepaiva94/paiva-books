@@ -177,7 +177,8 @@ export function computeCurlFromDrag(
   // Bend at the grabbed corner first. A smooth signed curvature across the
   // vertical avoids pulling the tip back across the spine during inflection.
   const phase = Math.sin(2 * Math.PI * p);
-  const bend = phase * (1 - 0.5 * stiff);
+  // Keep the full range of flexibility, including a flat board at stiffness 1.
+  const bend = phase * Math.sqrt(1 - stiff);
   const betaMax = Math.atan2(pageWidth, absApex - 0.5 * pageHeight);
   const curvature = bend * (1 + settlePulse);
   const coneAngle = Math.PI / 2 - Math.atan(1.5 * curvature / Math.max(betaMax, 1e-4));
@@ -197,31 +198,18 @@ export function stepSpringDamper(
   frequency = 11.5,
   damping = 0.84,
 ): { state: SpringState; settled: boolean } {
-  const safeDt = clamp(dt, 0, 1 / 30);
-  if (safeDt === 0) {
-    const settled = Math.abs(target - state.position) < 2e-3 && Math.abs(state.velocity) < 2e-2;
-    return { state: { ...state }, settled };
+  // Integrate the same elapsed time on 30, 60 and 120 Hz displays. Short
+  // substeps also keep a stiff spring stable after a slow frame.
+  const elapsed = clamp(dt, 0, 0.05);
+  const steps = Math.max(1, Math.ceil(elapsed * 120));
+  const h = elapsed / steps;
+  let { position, velocity } = state;
+  for (let i = 0; i < steps; i++) {
+    velocity += h * (frequency * frequency * (target - position) - 2 * damping * frequency * velocity);
+    position += h * velocity;
   }
-
-  const accel =
-    frequency * frequency * (target - state.position) - 2 * damping * frequency * state.velocity;
-  const nextVelocity = state.velocity + accel * safeDt;
-  const nextPosition = state.position + nextVelocity * safeDt;
-
-  const settled =
-    Math.abs(target - nextPosition) < 2e-3 && Math.abs(nextVelocity) < 2e-2;
-
-  if (settled) {
-    return {
-      state: { position: target, velocity: 0 },
-      settled: true,
-    };
-  }
-
-  return {
-    state: { position: nextPosition, velocity: nextVelocity },
-    settled: false,
-  };
+  const settled = Math.abs(target - position) < 2e-3 && Math.abs(velocity) < 2e-2;
+  return { state: settled ? { position: target, velocity: 0 } : { position, velocity }, settled };
 }
 
 export function shouldCommitFlip(

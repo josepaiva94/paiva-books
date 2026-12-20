@@ -8,7 +8,7 @@ import { CoverMesh } from './CoverMesh';
 import { computeStackHeights } from './curlMath';
 import { PageStackMesh } from './PageStackMesh';
 import { RibbonMesh } from './RibbonMesh';
-import { TurningSheetPool, type ActiveTurnPayload } from './TurningSheet';
+import { TurningSheetPool, type ActiveTurnPayload, type CoverTurnSurface } from './TurningSheet';
 
 export interface BookFramingMetrics {
   pageWidth: number;
@@ -222,7 +222,7 @@ export class BookRig {
     }
 
     const coverTurnSide = this.getCoverTurnSide(current.spreadIndex, targetSpread);
-    if (coverTurnSide !== null) {
+    if (coverTurnSide !== null || current.isClosedFront || current.isClosedBack) {
       this.sheetPool.setHoverPeel(null);
       return;
     }
@@ -559,30 +559,28 @@ export class BookRig {
 
     const pageIndex = frontPage ?? backPage ?? fromInfo.canonicalPage;
     const sideSign = this.getTurningSideSign(params.direction);
-    const coverTurnSide = this.getCoverTurnSide(params.fromSpread, params.toSpread);
+    const singlePage = this.stateModel.getMode() === 'single';
+    // In single view the front cover rotates at the spine and the back
+    // cover is revealed under the last leaf. Only the moving face gets a finish.
+    const coverTurnSide = singlePage && (fromInfo.isClosedFront || toInfo.isClosedFront)
+      ? 'front'
+      : this.getCoverTurnSide(params.fromSpread, params.toSpread);
     const isHardcover = (this.materialsOptions.binding ?? 'hardcover') === 'hardcover';
-    const totalSpreads = this.stateModel.getTotalSpreads();
-    const coverSurface =
-      coverTurnSide !== null && !isHardcover
+    const rigid = coverTurnSide !== null && isHardcover;
+    const coverSurface: CoverTurnSurface | undefined =
+      coverTurnSide !== null && (singlePage || !rigid)
         ? {
-            coverFace: (
-              coverTurnSide === 'front'
-                ? params.fromSpread === 0
-                  ? 1
-                  : -1
-                : params.fromSpread === totalSpreads - 1
-                  ? 1
-                  : -1
-            ) as -1 | 1,
+            coverFace: fromInfo.isClosedFront || fromInfo.isClosedBack ? 1 : -1,
             ...this.coverMesh.getOuterCoverSurface(),
           }
         : undefined;
 
     const coverFlex = this.materialsOptions.boardFlexibility;
-    const stiffnessOverride =
-      coverTurnSide !== null && !isHardcover && coverFlex !== undefined
-        ? Math.min(0.95, Math.max(0.08, 1 - coverFlex))
-        : undefined;
+    let stiffnessOverride: number | undefined;
+    if (rigid) stiffnessOverride = 1;
+    else if (coverSurface && coverFlex !== undefined) {
+      stiffnessOverride = Math.min(0.95, Math.max(0.08, 1 - coverFlex));
+    }
 
     this.pendingFlipCount += 1;
     this.ribbonMesh.triggerImpulse(sideSign);
@@ -606,7 +604,8 @@ export class BookRig {
       initialProgress: params.initialProgress,
       targetProgress: params.targetProgress,
       delaySeconds: params.delaySeconds,
-      renderMesh: !(coverTurnSide !== null && isHardcover),
+      renderMesh: singlePage || !rigid,
+      singlePage,
       coverSurface,
       stiffnessOverride,
       frontPage,

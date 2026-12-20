@@ -51,12 +51,22 @@ Tune tactile page feel per publication type:
 | `maxConcurrentFlips` | `5` | Sheet mesh pool size for rapid multi-page fanning |
 | `flipDurationMs` | `650` | Duration hint for programmatic transitions |
 
-### Presets by Publication Type
-- **Glossy Magazine:** `{ paperStiffness: 0.25, gravitySag: 0.3, springFrequency: 10.5 }`
-- **Hardcover Art Monograph:** `{ paperStiffness: 0.68, gravitySag: 0.1, damping: 0.88 }`
-- **Thick Paperback Novel:** `{ paperStiffness: 0.4, damping: 0.82, maxConcurrentFlips: 6 }`
+### Presets by publication type
+
+The demos pass these values to `physics` on all screen sizes. A higher spring frequency brings the page down sooner.
+
+| Preset | Stiffness | Gravity sag | Spring frequency | Damping |
+| --- | ---: | ---: | ---: | ---: |
+| Atelier Luxury | 0.68 | 0.10 | 11 | 0.88 |
+| Nordic Minimal | 0.48 | 0.18 | 13 | 0.84 |
+| Glossy Magazine | 0.25 | 0.30 | 16 | 0.81 |
+| Enterprise DRM | 0.39 | 0.22 | 15 | 0.87 |
+
+Hard boards pivot as a single piece. The magazine cover bends less than its inner leaves. The renderer uses short spring steps to keep the release timing consistent across refresh rates.
 
 ### Turning by hand
+
+Single-page mode uses the visible half of the turn. Pull a sheet toward the spine to advance, or draw the previous one out from the spine. Both directions use the same halfway threshold. `flipProgress.progress` describes travel from 0 to 1, while `curlAngle` tracks the physical angle in radians.
 
 The outer third of each page is the grab area. Desktop hover lifts the corner slightly. A held drag loses its flick velocity after 90 ms, so the final position determines whether the page lands or springs back. A cancelled pointer or the start of a pinch returns the sheet to its original side.
 

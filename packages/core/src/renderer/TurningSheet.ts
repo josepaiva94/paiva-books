@@ -43,11 +43,26 @@ export interface ActiveTurnPayload {
   stiffnessOverride?: number;
   delayRemaining: number;
   renderMesh: boolean;
+  singlePage: boolean;
   coverSurface?: CoverTurnSurface;
   frontPage: number | null;
   backPage: number | null;
   onProgress?: (progress: number, curlAngle: number, velocity: number) => void;
   onComplete?: (completed: boolean) => void;
+}
+
+// A single-page reader shows just the near half of the arc. Always use
+// logical 0..1 travel for gestures, spring targets and event progress.
+function arcProgress(turn: ActiveTurnPayload, progress: number): number {
+  if (!turn.singlePage) return progress;
+  const forward = turn.direction === 'forward';
+  const travel = forward ? progress : 1 - progress;
+  // A board projects to cos(angle) page widths. A paper corner folds
+  // before the hinge rotates, so ease just the initial lift into the curl.
+  const phase = turn.stiffnessOverride === 1
+    ? Math.acos(1 - travel) / Math.PI
+    : travel * (1 + (1 - travel) ** 3) / 2;
+  return forward ? phase : 1 - phase;
 }
 
 export class TurningSheet {
@@ -135,6 +150,7 @@ export class TurningSheet {
     elevationOffset: number,
     settlePulse: number,
     coverSurface?: CoverTurnSurface,
+    singlePage = false,
   ): number {
     this.setGeometryForSide(sideSign);
     if (coverSurface && coverSurface.coverFace !== 0) {
@@ -169,9 +185,11 @@ export class TurningSheet {
     this.uniforms.uApexZ.value = curl.apexZ;
     this.uniforms.uStiffness.value = stiffness;
     this.uniforms.uGravitySag.value = gravitySag * 0.15;
+    this.uniforms.uGutterHeight.value = singlePage ? (coverSurface ? 0 : 0.006) : 0.015;
     this.uniforms.uSideSign.value = sideSign;
-    this.uniforms.uStackLeftY.value = stackLeftY + elevationOffset;
-    this.uniforms.uStackRightY.value = stackRightY + elevationOffset;
+    const stack = Math.max(stackLeftY, stackRightY);
+    this.uniforms.uStackLeftY.value = (singlePage ? stack : stackLeftY) + elevationOffset;
+    this.uniforms.uStackRightY.value = (singlePage ? stack : stackRightY) + elevationOffset;
 
     return curl.spineRotation;
   }
@@ -369,6 +387,7 @@ export class TurningSheetPool {
     targetProgress?: 0 | 1;
     delaySeconds?: number;
     renderMesh?: boolean;
+    singlePage?: boolean;
     coverSurface?: CoverTurnSurface;
     stiffnessOverride?: number;
     frontPage: number | null;
@@ -415,6 +434,7 @@ export class TurningSheetPool {
       stiffnessOverride: params.stiffnessOverride,
       delayRemaining: params.delaySeconds ?? 0,
       renderMesh,
+      singlePage: params.singlePage ?? false,
       coverSurface: params.coverSurface,
       frontPage: params.frontPage,
       backPage: params.backPage,
@@ -436,7 +456,7 @@ export class TurningSheetPool {
     if (!turn) return;
     turn.mode = 'drag';
     turn.spring.position = Math.min(1, Math.max(0, progress));
-    turn.spring.velocity = velocity;
+    turn.spring.velocity = Math.max(-5, Math.min(5, velocity));
     turn.verticalBias = verticalBias;
   }
 
@@ -450,7 +470,7 @@ export class TurningSheetPool {
       this.physics.flickVelocityThreshold,
     );
     turn.mode = 'spring';
-    turn.spring.velocity = velocity;
+    turn.spring.velocity = Math.max(-5, Math.min(5, velocity));
     turn.targetProgress = commit ? 1 : 0;
     return commit;
   }
@@ -492,7 +512,7 @@ export class TurningSheetPool {
   }
 
   stepPhysics(dt: number): void {
-    const safeDt = Math.min(Math.max(dt, 0), 1 / 30);
+    const safeDt = Math.min(Math.max(dt, 0), 0.05);
 
     if (this.activeTurns.length === 0 && this.hoverState) {
       const diff = this.hoverState.target - this.hoverState.progress;
@@ -521,6 +541,7 @@ export class TurningSheetPool {
         continue;
       }
 
+      const elapsed = safeDt - turn.delayRemaining;
       if (turn.delayRemaining > 0) {
         turn.delayRemaining = Math.max(0, turn.delayRemaining - safeDt);
         if (turn.delayRemaining > 0) {
@@ -534,12 +555,12 @@ export class TurningSheetPool {
         const res = stepSpringDamper(
           turn.spring,
           turn.targetProgress,
-          safeDt,
+          elapsed,
           this.physics.springFrequency,
           this.physics.damping,
         );
         turn.spring = res.state;
-        finished = res.settled;
+        finished = res.settled || (turn.targetProgress === 1 ? res.state.position >= 1 : res.state.position <= 0);
         if (!turn.settleTriggered && turn.targetProgress === 1 && turn.spring.position >= 0.9) {
           turn.settleTriggered = true;
           turn.settleVelocity = Math.min(0.42, Math.abs(turn.spring.velocity) * 0.08);
@@ -562,7 +583,7 @@ export class TurningSheetPool {
       const clampedProgress = Math.min(1, Math.max(0, turn.spring.position));
       const stiffness = turn.stiffnessOverride ?? this.physics.paperStiffness;
       const curlAngle = computeCurlFromDrag(
-        clampedProgress,
+        arcProgress(turn, clampedProgress),
         turn.verticalBias,
         stiffness,
         this.pageHeight,
@@ -617,7 +638,7 @@ export class TurningSheetPool {
         (visCount - 1 - visIdx) * (1 - clampedProgress) + visIdx * clampedProgress;
       const elevationOffset = 0.0048 + layerOrder * 0.0025;
       turn.sheet.applyCurl(
-        clampedProgress,
+        arcProgress(turn, clampedProgress),
         turn.verticalBias,
         turn.stiffnessOverride ?? this.physics.paperStiffness,
         this.physics.gravitySag,
@@ -627,6 +648,7 @@ export class TurningSheetPool {
         elevationOffset,
         turn.settlePulse,
         turn.coverSurface,
+        turn.singlePage,
       );
     }
   }

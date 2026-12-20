@@ -425,10 +425,11 @@ describe('GestureController', () => {
     canvas.dispatchEvent(ptr('pointermove', 3, 122, 301));
     expect(beginDrag).not.toHaveBeenCalled();
 
-    // Moving right past 6px near left edge in single-page mode starts backward curl around 0.48
+    // A small pull from the spine must still be short of the commitment threshold.
     canvas.dispatchEvent(ptr('pointermove', 3, 150, 300));
-    expect(beginDrag).toHaveBeenCalledWith('backward', expect.any(String), 0.48);
+    expect(beginDrag).toHaveBeenCalledWith('backward', expect.any(String), 0.02);
     expect(updateDrag).toHaveBeenCalled();
+    expect(updateDrag.mock.calls[0]![0]).toBeLessThan(0.2);
     canvas.dispatchEvent(ptr('pointerup', 3, 150, 300));
     expect(releaseDrag).toHaveBeenCalled();
 

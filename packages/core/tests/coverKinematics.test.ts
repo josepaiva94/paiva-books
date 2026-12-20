@@ -342,6 +342,41 @@ describe('CoverMesh & BookRig kinematics', () => {
     }
   });
 
+  it.each(['ltr', 'rtl'] as const)('uses only the visible half of the single-page arc in %s', direction => {
+    const state = new BookStateModel({ pageCount: 8, mode: 'single', direction });
+    const rig = new BookRig(state, 1 / 1.4, { binding: 'hardcover' });
+    const pool = (rig as unknown as { sheetPool: TurningSheetPool }).sheetPool;
+    const pull = (way: 'forward' | 'backward', p: number) => {
+      expect(rig.beginDrag(way, 'bottom-right')).toBe(true);
+      rig.updateDrag(p, 0.8, 0);
+      rig.update(1 / 60);
+      const turn = pool.getActiveTurns()[0]!;
+      expect(turn.spring.position).toBe(p);
+      return turn.sheet.uniforms;
+    };
+    const board = pull('forward', 0.7);
+    expect(board.uConeAngle.value).toBeCloseTo(Math.PI / 2);
+    expect(Math.cos(board.uSpineRotation.value)).toBeCloseTo(0.3);
+    expect(board.uGutterHeight.value).toBe(0);
+    rig.jumpToSpread(1, false);
+    const sheet = pull('forward', 0.7);
+    expect(sheet.uConeAngle.value).toBeLessThan(Math.PI / 2);
+    expect(sheet.uSpineRotation.value).toBeLessThan(Math.PI / 2);
+    const angle = sheet.uSpineRotation.value;
+    rig.jumpToSpread(2, false);
+    const returning = pull('backward', 0.3);
+    expect(returning.uSpineRotation.value).toBeCloseTo(Math.PI - angle);
+    rig.releaseDrag(0);
+    for (let i = 0; i < 60; i++) rig.update(1 / 60);
+    expect(state.getCurrentPage()).toBe(2);
+    rig.updateMaterials({ binding: 'softcover', boardFlexibility: 0.55 });
+    rig.jumpToSpread(0, false);
+    const wrap = pull('forward', 0.5);
+    expect(wrap.uStiffness.value).toBeCloseTo(0.45);
+    expect(wrap.uConeAngle.value).toBeLessThan(Math.PI / 2);
+    rig.dispose();
+  });
+
   it('returns a cancelled drag to its original spread even beyond the midpoint', () => {
     const state = new BookStateModel({ pageCount: 8, initialPage: 1 });
     const rig = new BookRig(state);

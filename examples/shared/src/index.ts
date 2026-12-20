@@ -153,7 +153,7 @@ export function createBrandPresets(): BrandShowcasePreset[] {
       id: 'atelier-luxury',
       name: 'Atelier Luxury',
       tagline: 'Leather · Gold Foil · Gilded Edges',
-      physics: { paperStiffness: 0.68, gravitySag: 0.1, damping: 0.88 },
+      physics: { paperStiffness: 0.68, gravitySag: 0.1, springFrequency: 11, damping: 0.88 },
       theme: {
         preset: 'dark',
         lighting: 'warm',
@@ -193,7 +193,7 @@ export function createBrandPresets(): BrandShowcasePreset[] {
       id: 'nordic-minimal',
       name: 'Nordic Minimal',
       tagline: 'Linen · Uncoated Paper · Slate Desk',
-      physics: { paperStiffness: 0.48, gravitySag: 0.18 },
+      physics: { paperStiffness: 0.48, gravitySag: 0.18, springFrequency: 13 },
       covers: [
         { full: nordicFront, alt: 'Architectura, volume IV. A sun rises behind an arch on pale blue linen.' },
         { full: nordicBack, alt: 'Atelier Press. Arch and sun emblem.' },
@@ -232,7 +232,7 @@ export function createBrandPresets(): BrandShowcasePreset[] {
       id: 'vogue-magazine',
       name: 'Glossy Magazine',
       tagline: 'Softcover · Glossy White Paper',
-      physics: { paperStiffness: 0.25, gravitySag: 0.3, springFrequency: 10.5 },
+      physics: { paperStiffness: 0.25, gravitySag: 0.3, springFrequency: 16, damping: 0.81 },
       covers: [
         { full: magazineFront, alt: 'Architectura, issue 42. Light and Shadow. Six studies in architecture.' },
         { full: magazineBack, alt: 'Architectura, issue 42. Atelier Press.' },
@@ -270,7 +270,7 @@ export function createBrandPresets(): BrandShowcasePreset[] {
       id: 'enterprise-secure',
       name: 'Enterprise DRM',
       tagline: 'Matte Report · Watermark · Print Guard',
-      physics: { paperStiffness: 0.39, gravitySag: 0.22, springFrequency: 12 },
+      physics: { paperStiffness: 0.39, gravitySag: 0.22, springFrequency: 15, damping: 0.87 },
       covers: [
         { full: reportFront, alt: 'Architectura, volume IV. Confidential board report. Atelier Press.' },
         { full: reportBack, alt: 'Atelier Press. Confidential.' },

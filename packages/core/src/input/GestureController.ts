@@ -81,6 +81,7 @@ export class GestureController {
   private startClientY = 0;
   private startTime = 0;
   private maxMoveDist = 0;
+  private readonly liftProgress = 0.02;
   private dragSpanPx = 320;
   private dragTopPx = 0;
   private dragBottomPx = 600;
@@ -132,11 +133,6 @@ export class GestureController {
 
   private startsOnRight(direction: FlipDirection): boolean {
     return (direction === 'forward') === (this.stateModel.getDirection() === 'ltr');
-  }
-
-  private initialProgress(direction: FlipDirection): number {
-    // In single view the previous leaf enters at the spine, in either reading direction.
-    return this.stateModel.getMode() === 'single' && direction === 'backward' ? 0.48 : 0.02;
   }
 
   private readonly handlePointerDown = (e: PointerEvent) => {
@@ -249,7 +245,7 @@ export class GestureController {
     if (this.dragToFlip && edge && !this.prefersReducedMotion?.()) {
       this.mode = 'pending-flip';
       this.dragDirection = edge;
-      this.lastProgress = this.initialProgress(edge);
+      this.lastProgress = this.liftProgress;
       this.pendingFlip = {
         direction: edge,
         corner: this.classifyCorner(hit.z, pageH, this.startsOnRight(edge)),
@@ -332,9 +328,8 @@ export class GestureController {
 
     if (this.mode !== 'flip') return;
 
-    const baseProgress = this.initialProgress(this.dragDirection);
     const progress = clamp(
-      baseProgress + (this.startsOnRight(this.dragDirection) ? -dx : dx) / this.dragSpanPx,
+      this.liftProgress + (this.startsOnRight(this.dragDirection) ? -dx : dx) / this.dragSpanPx,
       0.01,
       0.99,
     );
@@ -345,7 +340,7 @@ export class GestureController {
     const now = performance.now();
     const dt = Math.max(0.004, (now - this.lastSampleTime) / 1000);
     const instVelocity = (progress - this.lastProgress) / dt;
-    this.filteredVelocity = this.filteredVelocity * 0.55 + instVelocity * 0.45;
+    this.filteredVelocity += (instVelocity - this.filteredVelocity) * (1 - Math.exp(-36 * dt));
     this.lastProgress = progress;
     this.lastSampleTime = now;
 
