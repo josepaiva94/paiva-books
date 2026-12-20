@@ -142,7 +142,18 @@ describe('<paiva-book> Custom Element', () => {
     el.setAttribute('book-title', 'Edition I');
     const source = createElementTestSource();
     el.source = source;
-    document.body.appendChild(el);
+
+    // happy-dom 17 holds its MutationObserver listener only through a WeakRef.
+    // Keep callbacks alive during this test without replacing the observer or its delivery.
+    class RetainedRef<T extends object> extends WeakRef<T> {
+      constructor(readonly referent: T) { super(referent); }
+    }
+    vi.stubGlobal('WeakRef', RetainedRef);
+    try {
+      document.body.appendChild(el);
+    } finally {
+      vi.unstubAllGlobals();
+    }
 
     await new Promise((r) => setTimeout(r, 30));
 
