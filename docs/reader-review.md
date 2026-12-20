@@ -6,7 +6,7 @@ The review covered the shared renderer and input handling, source adapters, read
 
 Run `pnpm build`, then `pnpm --filter @paiva-books/example-vanilla dev`. The React and Vue examples use the same editions. The settings button opens the material presets and the controls specific to the current example.
 
-1. **Images** opens an illustrated monograph. Tap the outer edge of the cover. Drag a bottom corner, hold it short of the spine, and let go. Then drag across the spine and release. A bookmark in the Atelier preset places a ribbon on the spread.
+1. **Images** opens an illustrated monograph. Tap the outer edge of the cover. Drag a bottom corner, hold it short of the spine, and let go. Then drag across the spine and release. A bookmark in the Atelier preset places a ribbon on the spread. Switch to **Glossy Magazine** to check that the softcover sits flush with the pages and the edges match the white paper.
 2. **Interactive HTML** opens *Field Notes*. Turn to the first spread, like the plate, select text and type in the margin. Turn away and back. The demo keeps the vote and note in memory until the source is replaced or the page reloads.
 3. **Live PDF** opens *The Courtyard*. Choose *The Garden* in the contents or search for “fountain”. The latter takes you to page 2. At phone widths, open **More controls** for contents, search or **Text view**. In text view, zoom to enlarge type and use the highlighted T or Escape to return to the art.
 4. In Vanilla, switch the direction and check both the paper edges and the keyboard arrows. Switch between the imperative reader and `<paiva-book>`. In React and Vue, toggle the custom toolbar while reading and check that the current page is retained.

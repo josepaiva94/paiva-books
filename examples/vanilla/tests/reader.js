@@ -166,6 +166,13 @@ async function run() {
   assert(frame.contentWindow.getComputedStyle(toolbar).position === 'absolute' &&
     toolbar.querySelector('.pb-more').offsetWidth > 0, 'Shadow styles unavailable');
   checks.push('edition switching and element styles');
+  query('[data-preset-id="vogue-magazine"]').click();
+  const magazine = query('paiva-book').materials;
+  assert(magazine.cover.finish === 'glossy' && magazine.boardOverhang === 0, 'Magazine trim');
+  assert(magazine.pageEdges.style === 'natural' && magazine.pageEdges.color === magazine.paper.tint &&
+    magazine.endpapers.front.color === magazine.paper.tint && magazine.endpapers.back.color === magazine.paper.tint,
+    'Magazine edges should match the paper');
+  checks.push('flush magazine edges');
   frame.parentElement.remove();
   status.textContent = 'Checking a 120-page document and synthesizing a page turn…';
   await longDocument();

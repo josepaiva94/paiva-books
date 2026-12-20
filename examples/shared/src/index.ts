@@ -232,7 +232,7 @@ export function createBrandPresets(): BrandShowcasePreset[] {
     {
       id: 'vogue-magazine',
       name: 'Glossy Magazine',
-      tagline: 'Softcover · Sprayed Crimson Edges',
+      tagline: 'Softcover · Glossy White Paper',
       theme: {
         preset: 'sepia',
         lighting: 'dramatic',
@@ -241,14 +241,15 @@ export function createBrandPresets(): BrandShowcasePreset[] {
       },
       materials: {
         binding: 'softcover',
-        cover: { finish: 'glossy', color: '#9f1239' },
-        spine: { color: '#881337', rounded: false },
+        boardOverhang: 0,
+        cover: { finish: 'glossy', color: '#222629' },
+        spine: { rounded: false },
         endpapers: {
-          front: { pattern: 'dots', color: '#fff1f2', accentColor: '#be123c' },
-          back: { pattern: 'dots', color: '#fff1f2', accentColor: '#be123c' },
+          front: { pattern: 'solid', color: '#ffffff' },
+          back: { pattern: 'solid', color: '#ffffff' },
         },
         paper: { finish: 'glossy', tint: '#ffffff', grainIntensity: 0.05 },
-        pageEdges: { style: 'sprayed', color: '#e11d48' },
+        pageEdges: { style: 'natural', color: '#ffffff' },
         ribbonBookmark: { enabled: false },
       },
       branding: {

@@ -181,7 +181,7 @@ body, h1, h2, h3 {
 }
 
 [data-preset-id="nordic-minimal"]::before { background-color: #9baabb; }
-[data-preset-id="vogue-magazine"]::before { background-color: #b62f50; }
+[data-preset-id="vogue-magazine"]::before { background-color: #222629; }
 [data-preset-id="enterprise-secure"]::before { background-color: #19897e; }
 
 .preset-card small {
