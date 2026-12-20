@@ -18,6 +18,16 @@ function worldBox(root: THREE.Object3D, object: THREE.Object3D): THREE.Box3 {
   return new THREE.Box3().setFromObject(object);
 }
 
+function getPageFan(rig: BookRig, side: 'left' | 'right'): THREE.Vector2 {
+  const block = rig.group.getObjectByName(`${side}Block`) as THREE.Mesh;
+  const edge = (block.material as THREE.Material[])[side === 'right' ? 0 : 1]!;
+  const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' } as Parameters<
+    typeof edge.onBeforeCompile
+  >[0];
+  edge.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
+  return shader.uniforms.uFan!.value as THREE.Vector2;
+}
+
 describe('CoverMesh & BookRig kinematics', () => {
   const pageWidth = 1;
   const pageHeight = 1.4;
@@ -378,17 +388,23 @@ describe('CoverMesh & BookRig kinematics', () => {
       expect(screenY).toBeGreaterThan(0);
       expect(screenY).toBeLessThan(790 - 76);
     }
-    const block = rig.group.getObjectByName('rightBlock') as THREE.Mesh;
-    const edge = (block.material as THREE.Material[])[0]!;
-    const shader = { uniforms: {}, vertexShader: '', fragmentShader: '' } as Parameters<
-      typeof edge.onBeforeCompile
-    >[0];
-    edge.onBeforeCompile(shader, {} as THREE.WebGLRenderer);
-    const fan = shader.uniforms.uFan!.value as THREE.Vector2;
+    const fan = getPageFan(rig, 'right');
     expect(fan.x).toBeGreaterThan(0);
     expect(fan.x * pageWidth).toBeLessThan(metrics.boardOverhang);
     expect(fan.y * pageHeight).toBeCloseTo(fan.x * pageWidth);
     rig.jumpToSpread(0, false);
+    expect(fan.length()).toBe(0);
+    rig.dispose();
+  });
+
+  it.each(['ltr', 'rtl'] as const)('tucks both ends of a single-page book under the covers in %s', direction => {
+    const state = new BookStateModel({ pageCount: 6, showCover: true, mode: 'single', direction });
+    const rig = new BookRig(state, 1 / pageHeight, { boardOverhang: 0.012 });
+    const fan = getPageFan(rig, direction === 'ltr' ? 'right' : 'left');
+    expect(fan.length()).toBe(0);
+    rig.jumpToSpread(1, false);
+    expect(fan.length()).toBeGreaterThan(0);
+    rig.jumpToSpread(5, false);
     expect(fan.length()).toBe(0);
     rig.dispose();
   });

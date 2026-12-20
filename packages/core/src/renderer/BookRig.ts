@@ -894,7 +894,9 @@ export class BookRig {
     this.coverMesh.setSinglePageCoverMode(singleOnClosedCover);
     this.ribbonMesh.setBookmarkState(this.bookmarkedPage, spreadInfo.visiblePages, isClosedCover);
 
-    this.stackMesh.setOpenFactor(openFactor, isSingle, this.coverMesh.getBoardOverhang());
+    // Single-page layout keeps the stack flat, even when showing a cover.
+    // Only the interior leaves should fan out past the printed surface.
+    this.stackMesh.setOpenFactor(singleOnClosedCover ? 0 : openFactor, isSingle, this.coverMesh.getBoardOverhang());
     this.coverMesh.updateKinematics(openFactor, closedSide, heights.blockThickness);
     this.stackMesh.setTopPageTextures(this.getTexture(leftPage), this.getTexture(rightPage));
   }

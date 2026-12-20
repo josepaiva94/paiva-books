@@ -93,6 +93,8 @@ book.setTheme({ preset: 'sepia', lighting: 'warm' });
 
 For printed covers, `cover.normalScale` controls how strongly the weave of linen or the grain of leather shows through the artwork. Procedural finishes soften to `0.16` on page artwork by default. Set it to `0` for a smooth print.
 
+The page stack fans out within `boardOverhang` on interior pages. Both single and double layouts tuck the leaves under a closed front or back cover. Use `boardOverhang: 0` for a flush trim.
+
 ```ts
 materials: {
   binding: 'hardcover', // 'hardcover' | 'softcover'
