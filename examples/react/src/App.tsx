@@ -36,65 +36,56 @@ export function App() {
 
   return (
     <div className="layout">
-      <aside className="sidebar">
-        <h1>PaivaBooks React</h1>
-        <p className="subtitle">Controlled Page · Portal Slots · Ref API</p>
-
-        <section className="group">
-          <h2>Content Source</h2>
-          <div className="btn-row">
-            {(['images', 'html', 'pdf'] as const).map((kind) => (
-              <button
-                key={kind}
-                type="button"
-                className={`chip ${sourceKind === kind ? 'active' : ''}`}
-                onClick={() => {
-                  setPage(0);
-                  setSourceKind(kind);
-                }}
-              >
-                {kind === 'images' ? 'Images' : kind === 'html' ? 'Interactive HTML' : 'Live PDF'}
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section className="group">
-          <h2>White-Label Brand Presets</h2>
-          <div className="preset-list">
-            {presets.map((p, idx) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`preset-card ${idx === presetIdx ? 'active' : ''}`}
-                onClick={() => setPresetIdx(idx)}
-              >
-                <strong>{p.name}</strong>
-                <small>{p.tagline}</small>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section className="group">
-          <h2>Toolbar Portal</h2>
-          <div className="btn-row">
+      <header className="masthead">
+        <h1>PaivaBooks <small>React</small></h1>
+        <div className="sources" role="group" aria-label="Content source">
+          {(['images', 'html', 'pdf'] as const).map((kind) => (
             <button
+              key={kind}
               type="button"
-              className={`chip ${customToolbar ? 'active' : ''}`}
-              onClick={() => setCustomToolbar((v) => !v)}
+              aria-pressed={sourceKind === kind}
+              onClick={() => {
+                if (kind === sourceKind) return;
+                setPage(0);
+                setSourceKind(kind);
+              }}
             >
-              {customToolbar ? 'Custom React Portal' : 'Default Reader UI'}
+              {kind === 'images' ? 'Images' : kind === 'html' ? 'Interactive HTML' : 'Live PDF'}
             </button>
+          ))}
+        </div>
+        <button className="settings" type="button" popoverTarget="settings" aria-label="Book settings">
+          <span>{activePreset.name}</span>
+        </button>
+      </header>
+
+      <aside id="settings" popover="auto" aria-label="Book settings">
+        <h2>Book settings</h2>
+        <div className="preset-list" role="group" aria-label="Brand preset">
+          {presets.map((p, idx) => (
             <button
+              key={p.id}
               type="button"
-              className="chip"
-              onClick={() => void bookRef.current?.goToPage(0)}
+              className="preset-card"
+              data-preset-id={p.id}
+              aria-pressed={idx === presetIdx}
+              onClick={() => setPresetIdx(idx)}
             >
-              Cover
+              <strong>{p.name}</strong>
+              <small>{p.tagline}</small>
             </button>
-          </div>
-        </section>
+          ))}
+        </div>
+        <h3>React controls</h3>
+        <div className="btn-row">
+          <button type="button" aria-pressed={customToolbar} onClick={() => setCustomToolbar((v) => !v)}>
+            Custom toolbar portal
+          </button>
+          <button type="button" onClick={() => void bookRef.current?.goToPage(0)}>
+            Cover
+          </button>
+        </div>
+        <p>Drag a corner or tap the edge to turn a page. Double-tap to zoom.</p>
       </aside>
 
       <main className="stage-wrap">
@@ -110,12 +101,12 @@ export function App() {
           renderToolbar={
             customToolbar
               ? ({ book, state }) => (
-                  <div className="custom-react-bar">
+                  <div className="custom-bar">
                     <button type="button" onClick={() => void book.prev()}>
-                      ← Prev
+                      Previous
                     </button>
                     <button type="button" onClick={() => void book.next()}>
-                      Next →
+                      Next
                     </button>
                     <span className="pill">
                       {activePreset.name} · Page {state.currentPage + 1} / {state.pageCount}

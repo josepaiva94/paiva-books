@@ -1,10 +1,10 @@
 import type {
   BookMaterialOptions,
   HtmlPageInput,
-  ImagePageInput,
   PaivaBookBranding,
   PaivaBookTheme,
 } from '@paiva-books/core';
+import { plate } from './architectura';
 
 export interface BrandShowcasePreset {
   id: string;
@@ -68,108 +68,60 @@ export function createFoilMaskCanvas(): HTMLCanvasElement | undefined {
   return canvas;
 }
 
-function svgPageDataUrl(svgBody: string): string {
-  const full = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1120" viewBox="0 0 800 1120">${svgBody}</svg>`;
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(full)}`;
-}
-
-export function createEditorialImagePages(): ImagePageInput[] {
-  const cover = svgPageDataUrl(`
-    <defs>
-      <linearGradient id="cov" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#1c1917"/>
-        <stop offset="100%" stop-color="#442718"/>
-      </linearGradient>
-    </defs>
-    <rect width="800" height="1120" fill="url(#cov)"/>
-    <rect x="48" y="48" width="704" height="1024" fill="none" stroke="#d4af37" stroke-width="3"/>
-    <circle cx="400" cy="430" r="96" fill="none" stroke="#d4af37" stroke-width="4"/>
-    <path d="M350 430 L400 370 L450 430 L400 490 Z" fill="#d4af37" opacity="0.85"/>
-    <text x="400" y="620" text-anchor="middle" font-family="Georgia, serif" font-size="56" font-weight="bold" fill="#fafaf9">ARCHITECTURA</text>
-    <text x="400" y="675" text-anchor="middle" font-family="system-ui, sans-serif" font-size="22" letter-spacing="6" fill="#d4af37">MONOGRAPH SERIES · VOL. IV</text>
-  `);
-
-  const interiorData = [
-    { chapter: 'I · Light & Shadow', accent: '#b45309', bg: '#fdfbf7', motif: 'M140 620 L400 360 L660 620 Z' },
-    { chapter: 'II · Timber & Stone', accent: '#0f766e', bg: '#f8fafc', motif: 'M180 400 H620 V640 H180 Z' },
-    { chapter: 'III · Spatial Rhythm', accent: '#1d4ed8', bg: '#f8fafc', motif: 'M200 520 A200 120 0 1 1 600 520 A200 120 0 1 1 200 520' },
-    { chapter: 'IV · Tactile Surfaces', accent: '#be123c', bg: '#fffbfa', motif: 'M160 640 C260 360, 540 360, 640 640 Z' },
-    { chapter: 'V · Living Courtyards', accent: '#15803d', bg: '#f9fbf9', motif: 'M220 380 L580 380 L500 650 L300 650 Z' },
-    { chapter: 'VI · Archive & Index', accent: '#4338ca', bg: '#fafafe', motif: 'M240 420 H560 M240 500 H560 M240 580 H460' },
-  ];
-
-  const interior = interiorData.map((item, idx) => {
-    const pageNum = idx + 1;
-    return {
-      aspectRatio: 800 / 1120,
-      full: svgPageDataUrl(`
-        <rect width="800" height="1120" fill="${item.bg}"/>
-        <rect x="56" y="56" width="688" height="1008" fill="none" stroke="#e2e8f0" stroke-width="2"/>
-        <text x="88" y="114" font-family="system-ui, sans-serif" font-size="18" font-weight="700" fill="${item.accent}">${escapeXml(item.chapter.toUpperCase())}</text>
-        <text x="88" y="190" font-family="Georgia, serif" font-size="42" font-weight="bold" fill="#0f172a">Plate 0${pageNum} — Material Study</text>
-        <rect x="88" y="250" width="624" height="440" rx="14" fill="${item.accent}" fill-opacity="0.1" stroke="${item.accent}" stroke-opacity="0.3"/>
-        <path d="${item.motif}" fill="${item.accent}" fill-opacity="0.28" stroke="${item.accent}" stroke-width="4"/>
-        <text x="88" y="765" font-family="Georgia, serif" font-size="24" fill="#334155">Conical developable page curl preserves isometric sheet</text>
-        <text x="88" y="805" font-family="Georgia, serif" font-size="24" fill="#334155">tension across the spine while dynamic paper stacks shift</text>
-        <text x="88" y="845" font-family="Georgia, serif" font-size="24" fill="#334155">proportionally with every spread turn.</text>
-        <text x="400" y="1028" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" fill="#64748b">${pageNum}</text>
-      `),
-    };
-  });
-
-  const backCover = svgPageDataUrl(`
-    <rect width="800" height="1120" fill="#1c1917"/>
-    <rect x="48" y="48" width="704" height="1024" fill="none" stroke="#d4af37" stroke-width="2"/>
-    <text x="400" y="540" text-anchor="middle" font-family="Georgia, serif" font-size="34" fill="#fafaf9">Published by Atelier Press</text>
-    <text x="400" y="590" text-anchor="middle" font-family="system-ui, sans-serif" font-size="18" fill="#a8a29e">ISBN 978-0-00-000000-0</text>
-  `);
-
-  return [{ aspectRatio: 800 / 1120, full: cover }, ...interior, { aspectRatio: 800 / 1120, full: backCover }];
-}
+export { createEditorialImagePages } from './architectura';
 
 export function createInteractiveHtmlPages(): HtmlPageInput[] {
+  const page = 'padding:72px 76px;height:100%;display:flex;flex-direction:column;box-sizing:border-box;font:36px/1.45 Georgia,serif;color-scheme:light;';
+  const paper = page + 'background:#f8eed9;color:#29241d;';
+  const label = 'font:500 22px/1.4 system-ui,sans-serif;letter-spacing:4px;text-transform:uppercase;';
+  const rule = label + 'border-bottom:2px solid #b69a72;padding-bottom:22px;';
+  const illustration = (index: number) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" viewBox="0 0 640 440" style="width:100%;display:block;overflow:hidden;">${plate(index)}</svg>`;
+  const cover = (front: boolean) => `
+    <div style="${page}background:#743e2e;color:#ffe2af;text-align:center;justify-content:space-between;">
+      <span style="${rule}">Architectura &nbsp; / &nbsp; Interactive edition</span>
+      <h2 style="margin:0;font:normal 98px/1.1 Georgia,serif;">Field Notes</h2>
+      ${illustration(front ? 2 : 0)}
+      <p style="font-style:italic;margin:0;">${front ? 'A walk through the arcade' : 'Atelier Press'}</p>
+    </div>`;
+  let votes = 0;
+  let note = '';
   return [
-    `<div style="height:100%;padding:56px;background:linear-gradient(155deg,#0f172a,#1e293b);color:#f8fafc;font-family:system-ui,sans-serif;display:flex;flex-direction:column;justify-content:space-between;box-sizing:border-box;">
-      <div>
-        <span style="letter-spacing:0.15em;font-size:14px;color:#38bdf8;font-weight:700;">INTERACTIVE HTML EDITION</span>
-        <h1 style="font-size:48px;margin:18px 0 12px;line-height:1.1;">Live Resting DOM Overlay</h1>
-        <p style="font-size:20px;color:#cbd5e1;line-height:1.5;">Turn to pages 2 and 3 to click real buttons, select text, and follow hyperlinks projected accurately onto the 3D spread.</p>
-      </div>
-      <div style="border-top:1px solid rgba(255,255,255,0.18);padding-top:20px;font-size:16px;color:#94a3b8;">Swipe corner or press ArrowRight →</div>
-    </div>`,
-    ({ pageIndex }) => {
-      const card = document.createElement('div');
-      card.style.cssText =
-        'height:100%;padding:56px;background:#ffffff;color:#0f172a;font-family:system-ui,sans-serif;box-sizing:border-box;display:flex;flex-direction:column;gap:20px;';
-      card.innerHTML = `
-        <span style="color:#2563eb;font-weight:700;font-size:14px;">SPREAD ${pageIndex} · LIVE CONTROLS</span>
-        <h2 style="margin:0;font-size:36px;">Interactive Poll Widget</h2>
-        <p style="margin:0;font-size:18px;color:#475569;line-height:1.6;">Because this page renders through <code>RestingOverlayManager</code>, standard DOM controls stay live when resting and hide cleanly during a curl.</p>
-        <div style="display:flex;gap:12px;align-items:center;margin-top:8px;">
-          <button data-vote-btn style="padding:12px 20px;border-radius:8px;border:0;background:#2563eb;color:#fff;font-size:16px;font-weight:600;cursor:pointer;">Endorse Design (0)</button>
-          <a href="https://threejs.org" target="_blank" rel="noopener noreferrer" style="color:#2563eb;font-weight:600;font-size:16px;">Open Three.js Docs ↗</a>
-        </div>
-      `;
-      let votes = 0;
-      const btn = card.querySelector<HTMLButtonElement>('[data-vote-btn]');
-      btn?.addEventListener('click', () => {
-        votes += 1;
-        btn.textContent = `Endorse Design (${votes})`;
+    cover(true),
+    () => {
+      const leaf = document.createElement('div');
+      leaf.style.cssText = paper;
+      leaf.innerHTML = `
+        <span style="${rule}">Field Notes &nbsp; / &nbsp; 01</span>
+        <h2 style="font:normal 64px Georgia,serif;margin:46px 0;">A view in shade</h2>
+        ${illustration(0)}
+        <p>Three arches frame the same hillside. Each offers a different view.</p>
+        <button data-vote-btn style="background:#123b38;color:#fff4db;font:500 31px system-ui,sans-serif;padding:24px;border:0;border-radius:8px;cursor:pointer;">Like this plate (${votes})</button>
+        <a href="https://threejs.org" target="_blank" rel="noopener noreferrer" style="color:#18534c;font:28px system-ui,sans-serif;margin-top:auto;">Explore Three.js ↗</a>`;
+      const button = leaf.querySelector<HTMLButtonElement>('[data-vote-btn]')!;
+      button.addEventListener('click', () => {
+        button.textContent = `Like this plate (${++votes})`;
       });
-      return card;
+      return leaf;
     },
-    `<div style="height:100%;padding:56px;background:#fafaf9;color:#1c1917;font-family:Georgia,serif;box-sizing:border-box;">
-      <h2 style="font-size:36px;margin-top:0;">Selectable Editorial Copy</h2>
-      <p style="font-size:20px;line-height:1.7;color:#44403c;">Every paragraph inside this HTML layout can be highlighted natively in the browser while resting flat, then immediately hands off to WebGL2 shaders the instant you grab a corner to curl.</p>
-      <label style="display:block;margin-top:24px;font-family:system-ui,sans-serif;font-size:15px;font-weight:600;">
-        Reader Note:
-        <input id="pb-demo-reader-note" name="reader-note" type="text" placeholder="Type directly on the 3D page..." style="display:block;width:100%;margin-top:8px;padding:12px;border:1px solid #cbd5e1;border-radius:8px;font-size:16px;box-sizing:border-box;" />
-      </label>
-    </div>`,
-    `<div style="height:100%;padding:56px;background:#0f172a;color:#f8fafc;font-family:system-ui,sans-serif;box-sizing:border-box;">
-      <h2 style="font-size:36px;margin-top:0;">Back Cover Colophon</h2>
-      <p style="font-size:19px;color:#94a3b8;line-height:1.6;">Built with @paiva-books/core/html and perspective CSS matrix3d projection.</p>
-    </div>`,
+    () => {
+      const leaf = document.createElement('div');
+      leaf.style.cssText = paper;
+      leaf.innerHTML = `
+        <span style="${rule}">Field Notes &nbsp; / &nbsp; 02</span>
+        <h2 style="font:normal 64px Georgia,serif;margin:46px 0;">In the margin</h2>
+        <p style="margin:0;">By late afternoon the steps have lost their heat. A strip of sun still catches the edge of the stone.</p>
+        <blockquote style="margin:60px 0;padding:0 40px;border-left:4px solid #b69a72;color:#743e2e;font:italic 48px/1.35 Georgia,serif;">Which detail would you sketch first?</blockquote>
+        <label style="${label}margin-top:auto;">Your note
+          <input id="pb-demo-reader-note" name="reader-note" type="text" placeholder="Write in the margin…" style="display:block;width:100%;margin:12px 0 24px;padding:24px 0;border:0;border-bottom:2px solid #b69a72;font:italic 36px Georgia,serif;background:transparent;color:#123b38;" />
+        </label>
+        <small style="font:26px/1.4 system-ui,sans-serif;color:#635642;">Select the text or type a note. Notes last until you switch editions or reload.</small>`;
+      const input = leaf.querySelector('input')!;
+      input.value = note;
+      input.addEventListener('input', () => { note = input.value; });
+      return leaf;
+    },
+    cover(false),
   ];
 }
 
@@ -177,10 +129,16 @@ export function createSamplePdfBytes(pageCount = 6): Uint8Array {
   const objects: string[] = [];
   const pageIds: number[] = [];
 
-  // 1: Catalog, 2: Pages, 3: Helvetica Font
+  // Keep the PDF streams ASCII so byte offsets and text lengths agree.
+  const studies = [
+    ['The Gate', 'One step takes us from the street', 'into the courtyard. Traffic fades.', 'The fountain comes into earshot.'],
+    ['The Arcade', 'At noon the arches cut the sun', 'into bright rectangles. A cool path', 'runs along the inner wall.'],
+    ['The Garden', 'A single tree fills the courtyard.', 'From the gallery we can see the wind', 'move through its upper branches.'],
+    ['The Gallery', 'Before dusk the stone glows red.', 'From one end of the gallery we watch', 'the last light leave the garden.'],
+  ] as const;
   objects.push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
   objects.push(''); // placeholder for 2 0 obj (Pages)
-  objects.push('3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
+  objects.push('3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman >>\nendobj\n');
 
   let nextId = 4;
   for (let i = 0; i < pageCount; i++) {
@@ -188,20 +146,31 @@ export function createSamplePdfBytes(pageCount = 6): Uint8Array {
     const contentObjId = nextId++;
     pageIds.push(pageObjId);
 
-    const title = i === 0 ? 'PaivaBooks Sample PDF' : i === pageCount - 1 ? 'Back Cover' : `PDF Chapter ${i}`;
-    const subtitle = `Rendered live via pdfjs-dist & LRU TextureCache (Page ${i + 1} of ${pageCount})`;
-    const bodyLine =
-      i === 1
-        ? 'Features isometric conical page-curl physics and dynamic shadows.'
-        : i === 2
-          ? 'Supports white-label theming, gilded edges, and full-text search.'
-          : 'Supports progressive scaling, outline extraction, and abort-on-scrub.';
+    const cover = i === 0 || i === pageCount - 1;
+    const [title, ...lines] = cover
+      ? [i === 0 ? 'The Courtyard' : 'Atelier Press', 'Architectura    /    A study in four parts']
+      : studies[(i - 1) % studies.length]!;
+    const ink = cover ? '0.99 0.88 0.68' : '0.13 0.20 0.18';
+    const bays = cover ? 3 : 2 + (i - 1) % studies.length;
+    const width = 450 / bays;
+    const arches = Array.from({ length: bays }, (_, b) => {
+      const x = 73 + b * width;
+      const r = width * 0.41;
+      return `q ${r} 0 0 ${r} ${x + width / 2} 450 cm
+        -1 -4 m -1 0 l -1 0.552 -0.552 1 0 1 c 0.552 1 1 0.552 1 0 c 1 -4 l f Q`;
+    });
     const stream = [
-      '0.98 0.97 0.95 rg 0 0 595 842 re f',
-      '0.15 0.39 0.92 RG 3 w 36 36 523 770 re S',
-      'BT /F1 28 Tf 0.06 0.09 0.16 rg 64 720 Td (' + title + ') Tj ET',
-      'BT /F1 14 Tf 0.28 0.33 0.41 rg 64 680 Td (' + subtitle + ') Tj ET',
-      'BT /F1 12 Tf 0.35 0.40 0.48 rg 64 630 Td (' + bodyLine + ') Tj ET',
+      `${cover ? '0.10 0.25 0.23' : '1 0.99 0.96'} rg 0 0 595 842 re f`,
+      '0.71 0.55 0.32 RG 1.5 w 38 38 519 766 re S 73 718 m 523 718 l S',
+      `BT /F1 17 Tf ${ink} rg 73 744 Td (ATELIER     /     PDF EDITION) Tj ET`,
+      `BT /F1 54 Tf 73 627 Td (${title}) Tj ET`,
+      'q 73 300 450 260 re W n 0.54 0.29 0.21 rg 73 300 450 260 re f',
+      '0.95 0.74 0.47 rg',
+      ...arches,
+      '0.18 0.33 0.29 rg 73 346 m 190 400 380 295 523 389 c 523 300 l 73 300 l f',
+      '0.77 0.49 0.30 rg 73 323 450 23 re f Q',
+      ...lines.map((line, n) => `BT /F1 25 Tf ${ink} rg 73 ${232 - 38 * n} Td (${line}) Tj ET`),
+      `BT /F1 18 Tf 73 77 Td (${i + 1}    /    ${pageCount}) Tj ET`,
     ].join('\n');
 
     objects.push(
@@ -210,6 +179,20 @@ export function createSamplePdfBytes(pageCount = 6): Uint8Array {
     objects.push(
       `${contentObjId} 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`,
     );
+  }
+
+  if (pageCount > 2) {
+    const root = nextId++;
+    objects[0] = `1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Outlines ${root} 0 R >>\nendobj\n`;
+    const inner = pageIds.slice(1, -1);
+    objects.push(`${root} 0 obj\n<< /Type /Outlines /Count ${inner.length} /First ${nextId} 0 R /Last ${root + inner.length} 0 R >>\nendobj\n`);
+    inner.forEach((pageId, i) => {
+      const id = nextId++;
+      const prev = i > 0 ? `/Prev ${id - 1} 0 R` : '';
+      const next = i < inner.length - 1 ? `/Next ${id + 1} 0 R` : '';
+      const title = studies[i % studies.length]![0];
+      objects.push(`${id} 0 obj\n<< /Title (${title}) /Parent ${root} 0 R ${prev} ${next} /Dest [${pageId} 0 R /Fit] >>\nendobj\n`);
+    });
   }
 
   const kids = pageIds.map((id) => `${id} 0 R`).join(' ');
@@ -259,21 +242,27 @@ export function createBrandPresets(): BrandShowcasePreset[] {
       theme: {
         preset: 'dark',
         lighting: 'warm',
-        backdrop: { type: 'desk', surface: 'wood', tint: '#5a3a22' },
-        tokens: { brandPrimary: '#d4af37', radius: '12px' },
+        backdrop: { type: 'desk', surface: 'wood', tint: '#694d39' },
+        tokens: {
+          brandPrimary: '#efcc8d', brandOnPrimary: '#172d29', radius: '12px',
+          surface: '#172d29', surfaceGlass: 'rgba(17, 35, 32, 0.96)',
+          text: '#fffbef', textMuted: '#c4ccc5', border: 'rgba(234, 212, 169, 0.2)',
+        },
       },
       materials: {
         binding: 'hardcover',
+        minThickness: 0.044,
+        boardOverhang: 0.022,
         cover: {
           finish: 'leather',
-          color: '#2c1810',
+          color: '#0d3532',
           foilMaskMap: foilMask,
           foilColor: '#d4af37',
         },
-        spine: { color: '#2c1810', rounded: true, foilColor: '#d4af37' },
+        spine: { color: '#0d3532', rounded: true, foilColor: '#d4af37' },
         endpapers: {
-          front: { pattern: 'marbled', color: '#f3ead8', accentColor: '#7c2d12' },
-          back: { pattern: 'marbled', color: '#f3ead8', accentColor: '#7c2d12' },
+          front: { pattern: 'marbled', color: '#123b38', accentColor: '#dea85c' },
+          back: { pattern: 'marbled', color: '#123b38', accentColor: '#dea85c' },
         },
         paper: { finish: 'satin', tint: '#fcf7eb', grainIntensity: 0.18 },
         pageEdges: { style: 'gilded', color: '#d4af37' },
@@ -284,7 +273,7 @@ export function createBrandPresets(): BrandShowcasePreset[] {
         author: 'Atelier Press',
         logo: {
           src: createBrandLogoDataUrl('ATELIER', '#f3ead8', '#2c1810'),
-          darkSrc: createBrandLogoDataUrl('ATELIER', '#2c1810', '#d4af37'),
+          darkSrc: createBrandLogoDataUrl('ATELIER', '#0d3532', '#efcc8d'),
           alt: 'Atelier Press',
           placement: 'toolbar-start',
         },

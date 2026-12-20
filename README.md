@@ -4,6 +4,8 @@ A framework-agnostic, white-label 3D interactive ebook & publication flipbook li
 
 Convert **PDF documents**, **image sets**, or **HTML layouts** into tactile 3D books with isometric conical page-curl physics, dynamic left/right paper stack thickness, physical hardcover/softcover bindings, procedural page-turn audio, and deep branding/theming customization.
 
+Try the [reader walkthrough and review](./docs/reader-review.md) in the Vanilla, React or Vue demo. Open the cover at its outer edge, drag a corner across the spine or use the arrow keys while the reader has focus. The demos include an illustrated monograph, an interactive notebook and a searchable PDF.
+
 ---
 
 ## Packages & Subpath Exports

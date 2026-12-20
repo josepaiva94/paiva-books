@@ -28,6 +28,9 @@ let activeElement: PaivaBookElement | null = null;
 
 const stage = document.getElementById('stage')!;
 const presetList = document.getElementById('preset-list')!;
+const presetLabel = document.getElementById('preset-label')!;
+const settings = document.getElementById('settings')!;
+presetLabel.textContent = activePreset.name;
 
 function buildSource(): PageSource {
   if (sourceKind === 'html') {
@@ -43,6 +46,7 @@ function buildSource(): PageSource {
 }
 
 function mountViewer() {
+  soundEnabled = (activeBook ?? activeElement)?.getState()?.soundEnabled ?? soundEnabled;
   activeBook?.destroy();
   activeBook = null;
   activeElement?.remove();
@@ -89,13 +93,15 @@ function mountViewer() {
 for (const preset of presets) {
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.className = `preset-card${preset.id === activePreset.id ? ' active' : ''}`;
+  btn.className = 'preset-card';
+  btn.ariaPressed = String(preset === activePreset);
   btn.dataset.presetId = preset.id;
   btn.innerHTML = `<strong>${preset.name}</strong><small>${preset.tagline}</small>`;
   btn.addEventListener('click', () => {
     activePreset = preset;
+    presetLabel.textContent = preset.name;
     for (const card of presetList.querySelectorAll('.preset-card')) {
-      card.classList.toggle('active', (card as HTMLElement).dataset.presetId === preset.id);
+      card.ariaPressed = String(card === btn);
     }
     if (activeBook) {
       activeBook.setTheme(preset.theme);
@@ -114,14 +120,14 @@ const impBtn = document.getElementById('mode-imperative')!;
 const elBtn = document.getElementById('mode-element')!;
 impBtn.addEventListener('click', () => {
   runtimeTarget = 'imperative';
-  impBtn.classList.add('active');
-  elBtn.classList.remove('active');
+  impBtn.ariaPressed = 'true';
+  elBtn.ariaPressed = 'false';
   mountViewer();
 });
 elBtn.addEventListener('click', () => {
   runtimeTarget = 'element';
-  elBtn.classList.add('active');
-  impBtn.classList.remove('active');
+  elBtn.ariaPressed = 'true';
+  impBtn.ariaPressed = 'false';
   mountViewer();
 });
 
@@ -133,9 +139,10 @@ const sourceButtons: Array<[string, 'images' | 'html' | 'pdf']> = [
 for (const [id, kind] of sourceButtons) {
   const btn = document.getElementById(id)!;
   btn.addEventListener('click', () => {
+    if (sourceKind === kind) return;
     sourceKind = kind;
     for (const [otherId] of sourceButtons) {
-      document.getElementById(otherId)!.classList.toggle('active', otherId === id);
+      document.getElementById(otherId)!.ariaPressed = String(otherId === id);
     }
     mountViewer();
   });
@@ -144,18 +151,19 @@ for (const [id, kind] of sourceButtons) {
 const rtlBtn = document.getElementById('toggle-rtl')!;
 rtlBtn.addEventListener('click', () => {
   direction = direction === 'ltr' ? 'rtl' : 'ltr';
-  rtlBtn.textContent = `Direction: ${direction.toUpperCase()}`;
-  rtlBtn.classList.toggle('active', direction === 'rtl');
-  mountViewer();
+  rtlBtn.ariaPressed = String(direction === 'rtl');
+  (activeBook ?? activeElement)?.setInteraction({ direction });
 });
 
 const soundBtn = document.getElementById('toggle-sound')!;
+settings.addEventListener('beforetoggle', () => {
+  soundEnabled = (activeBook ?? activeElement)?.getState()?.soundEnabled ?? soundEnabled;
+  soundBtn.ariaPressed = String(soundEnabled);
+});
 soundBtn.addEventListener('click', () => {
   soundEnabled = !soundEnabled;
-  soundBtn.textContent = `Sound: ${soundEnabled ? 'On' : 'Muted'}`;
-  soundBtn.classList.toggle('active', soundEnabled);
-  activeBook?.setSound({ enabled: soundEnabled });
-  activeElement?.setSound({ enabled: soundEnabled });
+  soundBtn.ariaPressed = String(soundEnabled);
+  (activeBook ?? activeElement)?.setSound({ enabled: true, muted: !soundEnabled });
 });
 
 mountViewer();

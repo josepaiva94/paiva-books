@@ -8,39 +8,32 @@
   </head>
   <body>
     <div class="layout">
-      <aside class="sidebar">
-        <h1>PaivaBooks Vanilla</h1>
-        <p class="subtitle">Imperative API + &lt;paiva-book&gt; Web Component Showcase</p>
+      <header class="masthead">
+        <h1>PaivaBooks <small>Vanilla JS</small></h1>
+        <div class="sources" role="group" aria-label="Content source">
+          <button id="src-images" type="button" aria-pressed="true">Images</button>
+          <button id="src-html" type="button" aria-pressed="false">Interactive HTML</button>
+          <button id="src-pdf" type="button" aria-pressed="false">Live PDF</button>
+        </div>
+        <button class="settings" type="button" popovertarget="settings" aria-label="Book settings">
+          <span id="preset-label"></span>
+        </button>
+      </header>
 
-        <section class="group">
-          <h2>Runtime Target</h2>
-          <div class="btn-row">
-            <button id="mode-imperative" type="button" class="chip active">new PaivaBook()</button>
-            <button id="mode-element" type="button" class="chip">&lt;paiva-book&gt;</button>
-          </div>
-        </section>
-
-        <section class="group">
-          <h2>Content Source</h2>
-          <div class="btn-row">
-            <button id="src-images" type="button" class="chip active">Images</button>
-            <button id="src-html" type="button" class="chip">Interactive HTML</button>
-            <button id="src-pdf" type="button" class="chip">Live PDF</button>
-          </div>
-        </section>
-
-        <section class="group">
-          <h2>White-Label Brand Presets</h2>
-          <div id="preset-list" class="preset-list"></div>
-        </section>
-
-        <section class="group">
-          <h2>Quick Controls</h2>
-          <div class="btn-row">
-            <button id="toggle-rtl" type="button" class="chip">Direction: LTR</button>
-            <button id="toggle-sound" type="button" class="chip active">Sound: On</button>
-          </div>
-        </section>
+      <aside id="settings" popover aria-label="Book settings">
+        <h2>Book settings</h2>
+        <div id="preset-list" class="preset-list" role="group" aria-label="Brand preset"></div>
+        <h3>Runtime</h3>
+        <div class="btn-row">
+          <button id="mode-imperative" type="button" aria-pressed="true">new PaivaBook()</button>
+          <button id="mode-element" type="button" aria-pressed="false">&lt;paiva-book&gt;</button>
+        </div>
+        <h3>Reading</h3>
+        <div class="btn-row">
+          <button id="toggle-rtl" type="button" aria-pressed="false">Right to left</button>
+          <button id="toggle-sound" type="button" aria-pressed="true">Page sounds</button>
+        </div>
+        <p>Drag a corner or tap the edge to turn a page. Double-tap to zoom.</p>
       </aside>
 
       <main class="stage-wrap">
