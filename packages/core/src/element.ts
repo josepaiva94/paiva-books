@@ -74,7 +74,7 @@ export class PaivaBookElement extends BaseHTMLElement {
   private _branding: PaivaBookBranding | undefined;
   private _materials: BookMaterialOptions | undefined;
   private _ui: boolean | PaivaBookUIOptions | PaivaBookUIController | undefined;
-  private _instance: PaivaBookInstance | null = null;
+  private _instance: PaivaBook | null = null;
   private _stageEl: HTMLDivElement | null = null;
   private _shadowReady = false;
   private _slotObserver: MutationObserver | null = null;
@@ -86,6 +86,7 @@ export class PaivaBookElement extends BaseHTMLElement {
   }
 
   set source(value: PageSource | null) {
+    if (this._source === value && this._instance) return;
     this._source = value;
     if (this.isConnected) {
       this.remountInstance();
@@ -444,7 +445,7 @@ export class PaivaBookElement extends BaseHTMLElement {
 
   private remountInstance(): void {
     this.ensureShadowDom();
-    this.teardownInstance();
+    this.teardownInstance(this._source);
     if (!this._source || !this._stageEl) return;
 
     const pageAttr = this.getAttribute('page');
@@ -503,11 +504,15 @@ export class PaivaBookElement extends BaseHTMLElement {
     }
   }
 
-  private teardownInstance(): void {
+  private teardownInstance(nextSource: PageSource | null = null): void {
     while (this._unsubs.length > 0) {
       this._unsubs.pop()?.();
     }
-    this._instance?.destroy();
+    if (this._instance && this._instance.getSource() === nextSource) {
+      this._instance.detachForRemount();
+    } else {
+      this._instance?.destroy();
+    }
     this._instance = null;
   }
 }

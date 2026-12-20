@@ -71,6 +71,37 @@ describe('<paiva-book> Custom Element', () => {
     expect(source.dispose).toHaveBeenCalledTimes(1);
   });
 
+  it('retains the live source across option and cover changes until replacement or removal', async () => {
+    definePaivaBookElement();
+    const el = document.createElement('paiva-book') as PaivaBookElement;
+    const source = createElementTestSource();
+    const next = createElementTestSource();
+    const ready = vi.fn();
+    el.addEventListener('pb-ready', ready);
+    el.source = source;
+    document.body.append(el);
+    try {
+      await vi.waitFor(() => expect(ready).toHaveBeenCalledTimes(1));
+      const first = el.instance;
+      el.source = source;
+      expect(el.instance).toBe(first);
+      el.setAttribute('show-cover', 'false');
+      await vi.waitFor(() => expect(ready).toHaveBeenCalledTimes(2));
+      expect(el.getState()?.visiblePages).toEqual([0, 1]);
+      el.options = { initialPage: 2 };
+      await vi.waitFor(() => expect(ready).toHaveBeenCalledTimes(3));
+      expect(el.getState()?.visiblePages).toEqual([2, 3]);
+      expect(source.dispose).not.toHaveBeenCalled();
+      el.source = next;
+      await vi.waitFor(() => expect(ready).toHaveBeenCalledTimes(4));
+      expect(source.dispose).toHaveBeenCalledTimes(1);
+      expect(next.dispose).not.toHaveBeenCalled();
+    } finally {
+      el.remove();
+    }
+    expect(next.dispose).toHaveBeenCalledTimes(1);
+  });
+
   it('propagates book-title attribute and updates UI when named slots change dynamically without recreating source', async () => {
     definePaivaBookElement();
 
@@ -92,17 +123,19 @@ describe('<paiva-book> Custom Element', () => {
     toolbarSlotNode.textContent = 'Injected Toolbar';
     el.appendChild(toolbarSlotNode);
 
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.waitFor(() => {
+      expect(el.shadowRoot?.querySelector('slot[name="toolbar"]')).toBeInstanceOf(HTMLSlotElement);
+    });
 
     expect(el.instance).toBe(initialInstance);
     expect(source.dispose).not.toHaveBeenCalled();
-    expect(el.shadowRoot?.querySelector('slot[name="toolbar"]')).not.toBeNull();
 
     toolbarSlotNode.remove();
-    await new Promise((r) => setTimeout(r, 30));
+    await vi.waitFor(() => {
+      expect(el.shadowRoot?.querySelector('slot[name="toolbar"]')).toBeNull();
+    });
     expect(el.instance).toBe(initialInstance);
     expect(source.dispose).not.toHaveBeenCalled();
-    expect(el.shadowRoot?.querySelector('slot[name="toolbar"]')).toBeNull();
 
     el.remove();
     expect(source.dispose).toHaveBeenCalledTimes(1);

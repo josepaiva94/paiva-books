@@ -1137,6 +1137,15 @@ export class PaivaBook implements PaivaBookInstance {
   }
 
   destroy(): void {
+    this.teardown(true);
+  }
+
+  /** @internal The connected custom element is transferring its source to a new reader. */
+  detachForRemount(): void {
+    this.teardown(false);
+  }
+
+  private teardown(disposeSource: boolean): void {
     if (this.destroyed) return;
     this.destroyed = true;
 
@@ -1165,7 +1174,7 @@ export class PaivaBook implements PaivaBookInstance {
       this.currentUI = false;
     }
 
-    void this.options.source.dispose();
+    if (disposeSource) void this.options.source.dispose();
     this.bus.clear();
   }
 }
