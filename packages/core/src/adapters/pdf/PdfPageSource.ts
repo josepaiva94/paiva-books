@@ -1,9 +1,4 @@
-import {
-  GlobalWorkerOptions,
-  getDocument,
-  type PDFDocumentProxy,
-  type RenderTask,
-} from 'pdfjs-dist';
+import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import type {
   OutlineItem,
   PageInteractiveOverlay,
@@ -21,6 +16,7 @@ export class PdfPageSource implements PageSource {
 
   private readonly options: PdfSourceOptions;
   private pdfDoc: PDFDocumentProxy | null = null;
+  private loadingTask: PDFDocumentLoadingTask | null = null;
   private initPromise: Promise<void> | null = null;
   private readonly aspectRatios = new Map<number, number>();
   private readonly activeTasks = new Set<RenderTask>();
@@ -46,6 +42,8 @@ export class PdfPageSource implements PageSource {
     if (this.initPromise) return this.initPromise;
 
     this.initPromise = (async () => {
+      const { GlobalWorkerOptions, getDocument } = await import('pdfjs-dist');
+      if (this.disposed) return;
       GlobalWorkerOptions.workerSrc = this.options.workerSrc;
 
       const src = this.options.src;
@@ -60,17 +58,25 @@ export class PdfPageSource implements PageSource {
         httpHeaders: this.options.httpHeaders,
       });
 
+      this.loadingTask = loadingTask;
       const doc = await loadingTask.promise;
-      if (this.disposed) {
-        await doc.destroy();
-        return;
-      }
+      if (this.disposed) return;
+      this.loadingTask = null;
       this.pdfDoc = doc;
 
       if (doc.numPages > 0) {
         await this.getPageAspectRatio(0);
       }
-    })();
+    })().catch(async (error) => {
+      if (this.disposed) return;
+      // A retry after a transient load error must start a fresh task.
+      const task = this.loadingTask ?? this.pdfDoc;
+      this.loadingTask = null;
+      this.pdfDoc = null;
+      this.initPromise = null;
+      await task?.destroy();
+      throw error;
+    });
 
     return this.initPromise;
   }
@@ -323,6 +329,7 @@ export class PdfPageSource implements PageSource {
   }
 
   async dispose(): Promise<void> {
+    if (this.disposed) return;
     this.disposed = true;
     for (const task of this.activeTasks) {
       task.cancel();
@@ -330,11 +337,11 @@ export class PdfPageSource implements PageSource {
     this.activeTasks.clear();
     this.aspectRatios.clear();
 
-    if (this.pdfDoc) {
-      await this.pdfDoc.destroy();
-      this.pdfDoc = null;
-    }
+    const active = this.loadingTask ?? this.pdfDoc;
+    this.loadingTask = null;
+    this.pdfDoc = null;
     this.initPromise = null;
+    await active?.destroy();
   }
 }
 

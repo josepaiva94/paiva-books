@@ -8,6 +8,8 @@ PaivaBooks decouples rendering from content acquisition through the async `PageS
 
 Requires `pdfjs-dist` (`>=4.0.0 <6.0.0`) as a peer dependency and an explicit `workerSrc`.
 
+The adapter imports PDF.js during initialization, so an application can offer several formats without loading the PDF runtime on its first image page. Concurrent callers share the load. Disposing the source cancels a pending document load, and a failed load can be retried with `book.reload()`.
+
 ```ts
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { PaivaBook } from '@paiva-books/core';

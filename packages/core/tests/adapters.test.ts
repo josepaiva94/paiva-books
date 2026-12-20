@@ -278,6 +278,49 @@ describe('HtmlPageSource & RestingOverlay homography', () => {
 });
 
 describe('PdfPageSource validation', () => {
+  it('loads PDF.js on demand, shares initialization, and cancels an unfinished document', async () => {
+    let rejectLoad!: (error: Error) => void;
+    const promise = new Promise((_, reject) => { rejectLoad = reject; });
+    const destroy = vi.fn(async () => rejectLoad(new Error('Loading cancelled')));
+    const getDocument = vi.fn(() => ({ promise, destroy }));
+    const loadModule = vi.fn(() => ({ GlobalWorkerOptions: {}, getDocument }));
+    vi.doMock('pdfjs-dist', loadModule);
+    try {
+      const pdf = createPdfSource({ src: '/sample.pdf', workerSrc: '/worker.mjs' });
+      expect(loadModule).not.toHaveBeenCalled();
+      const init = pdf.init?.();
+      const count = pdf.getPageCount();
+      await vi.waitFor(() => expect(getDocument).toHaveBeenCalledOnce());
+      await pdf.dispose();
+      await init;
+      expect(await count).toBe(0);
+      await pdf.dispose();
+      expect(destroy).toHaveBeenCalledOnce();
+    } finally {
+      vi.doUnmock('pdfjs-dist');
+    }
+  });
+
+  it('restarts a failed PDF load on retry and releases the successful document', async () => {
+    const destroy = vi.fn();
+    const failed = vi.fn();
+    const getDocument = vi.fn()
+      .mockImplementationOnce(() => ({ promise: Promise.reject(new Error('offline')), destroy: failed }))
+      .mockImplementationOnce(() => ({ promise: Promise.resolve({ numPages: 0, destroy }), destroy }));
+    vi.doMock('pdfjs-dist', () => ({ GlobalWorkerOptions: {}, getDocument }));
+    try {
+      const pdf = createPdfSource({ src: '/sample.pdf', workerSrc: '/worker.mjs' });
+      await expect(pdf.getPageCount()).rejects.toThrow('offline');
+      expect(failed).toHaveBeenCalledOnce();
+      expect(await pdf.getPageCount()).toBe(0);
+      expect(getDocument).toHaveBeenCalledTimes(2);
+      await pdf.dispose();
+      expect(destroy).toHaveBeenCalledOnce();
+    } finally {
+      vi.doUnmock('pdfjs-dist');
+    }
+  });
+
   it('requires explicit workerSrc and validates inputs', () => {
     expect(() =>
       createPdfSource({ src: '/doc.pdf', workerSrc: '' }),
