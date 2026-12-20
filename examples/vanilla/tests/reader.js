@@ -147,6 +147,8 @@ async function run() {
   assert(rect.left >= 0 && rect.right <= 320 && rect.top >= 0, 'Phone menu clipped');
   assert(tool('Next page').offsetHeight >= 44 && query('.pb-page-input').offsetHeight >= 44, 'Touch targets');
   tool('Text view').click();
+  assert(tool('Text view').parentElement === query('.pb-toolbar') && tool('Text view').offsetWidth,
+    'Text view exit hidden on phone');
   tool('Next page').click();
   await until(() => query('[data-pb-reflow]')?.textContent.includes('fountain'), 'Page two reflow');
   assert(query('article h2')?.textContent === 'The Gate', 'Chapter heading');

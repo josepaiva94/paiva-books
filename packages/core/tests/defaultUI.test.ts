@@ -37,6 +37,7 @@ function createUiTestSource(pageCount = 6): PageSource {
 describe('DefaultReaderUI', () => {
   it('offers text view, keeps logical RTL order, and ignores stale text while navigating', async () => {
     const host = document.createElement('div');
+    Object.defineProperty(host, 'clientWidth', { value: 390 });
     document.body.appendChild(host);
     const context = { drawImage: vi.fn(), clearRect: vi.fn(), save: vi.fn(), restore: vi.fn() };
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
@@ -65,6 +66,7 @@ describe('DefaultReaderUI', () => {
       expect(section.hasAttribute('data-pb-reflow')).toBe(false);
       button.click();
       expect(button.getAttribute('aria-pressed')).toBe('true');
+      expect(button.parentElement).toBe(host.querySelector('.pb-toolbar'));
       expect(document.activeElement).toBe(section);
       book.setStageInset({ bottom: 84 });
       expect(section.style.borderBottomWidth).toBe('84px');
@@ -87,6 +89,11 @@ describe('DefaultReaderUI', () => {
       button.click();
       expect(book.getState().textView).toBe(false);
       expect(section.hasAttribute('data-pb-reflow')).toBe(false);
+      expect(button.parentElement).toBe(host.querySelector('.pb-tools'));
+      button.click();
+      section.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(book.getState().textView).toBe(false);
+      expect(document.activeElement).toBe(host.querySelector('.pb-more'));
     } finally {
       book.destroy();
       getContext.mockRestore();

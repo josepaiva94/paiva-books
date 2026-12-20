@@ -186,7 +186,11 @@ export class DefaultReaderUI implements PaivaBookUIController {
       this.moreBtn.focus();
       return true;
     }
-    if (!this.openDrawer) return false;
+    if (!this.openDrawer) {
+      if (!this.textBtn || !this.book?.getState().textView) return false;
+      this.exitTextView();
+      return true;
+    }
     const prevDrawer = this.openDrawer;
     this.closeDrawers();
     this.focusDrawerTrigger(prevDrawer);
@@ -529,6 +533,16 @@ export class DefaultReaderUI implements PaivaBookUIController {
       first.prepend(...[start, this.tocBtn, this.searchBtn].filter((el): el is HTMLElement => !!el));
     }
     if (end && end.parentElement !== first) first.append(end);
+    // Keep an exit within reach while the artwork is covered by readable text.
+    if (this.textBtn && this.thumbsBtn) {
+      const reading = width <= 540 && this.book?.getState().textView;
+      const primary = reading ? this.textBtn : this.thumbsBtn;
+      const secondary = reading ? this.thumbsBtn : this.textBtn;
+      if (secondary.parentElement === toolbar) {
+        toolbar.insertBefore(primary, secondary);
+        panel.prepend(secondary);
+      }
+    }
     const bookmarkParent = width <= 360 ? panel : toolbar;
     if (this.bookmarkBtn && this.bookmarkBtn.parentElement !== bookmarkParent) {
       bookmarkParent.insertBefore(this.bookmarkBtn, bookmarkParent === panel ? null : this.moreBtn);
@@ -541,6 +555,15 @@ export class DefaultReaderUI implements PaivaBookUIController {
       this.moreBtn?.focus();
     } else {
       trigger?.focus();
+    }
+  }
+
+  private exitTextView(): void {
+    this.book?.setTextView?.(false);
+    if (this.toolsPanel?.contains(this.textBtn) && this.moreBtn && getComputedStyle(this.moreBtn).display !== 'none') {
+      this.moreBtn.focus();
+    } else {
+      this.textBtn?.focus();
     }
   }
 
@@ -596,10 +619,8 @@ export class DefaultReaderUI implements PaivaBookUIController {
         const btn = this.makeIconButton(UI_ICONS.textView, locale.textView ?? 'Text view', () => {
           this.closeTools();
           this.closeDrawers();
-          book.setTextView?.(!book.getState().textView);
-          if (!book.getState().textView && this.toolsPanel?.contains(btn)) {
-            if (this.moreBtn && getComputedStyle(this.moreBtn).display !== 'none') this.moreBtn.focus();
-          }
+          if (book.getState().textView) this.exitTextView();
+          else book.setTextView?.(true);
         });
         this.textBtn = btn;
         return btn;
