@@ -2,6 +2,8 @@ node_modules/
 .pnpm-store/
 dist/
 .vite/
+docs/.vitepress/cache/
+docs/public/demo/
 coverage/
 *.tsbuildinfo
 .DS_Store

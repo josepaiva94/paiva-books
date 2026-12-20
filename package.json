@@ -9,6 +9,10 @@
     "build": "pnpm --filter \"./packages/*\" build",
     "pack:release": "pnpm build && node scripts/pack-release.mjs",
     "build:examples": "pnpm --filter \"./examples/*\" build",
+    "docs:demo": "pnpm --filter @paiva-books/example-vanilla exec vite build --base ./ --outDir ../../docs/public/demo --emptyOutDir",
+    "docs:dev": "pnpm build && pnpm docs:demo && vitepress dev docs",
+    "docs:build": "pnpm build && vue-tsc -p docs/.vitepress/tsconfig.json && pnpm docs:demo && vitepress build docs && node scripts/check-docs.mjs",
+    "docs:preview": "vitepress preview docs",
     "typecheck": "pnpm --filter @paiva-books/core typecheck && pnpm --filter @paiva-books/react typecheck && pnpm --filter @paiva-books/vue typecheck",
     "test": "vitest run",
     "test:browser": "node scripts/browser.mjs",
@@ -17,10 +21,15 @@
     "clean": "pnpm -r exec rm -rf dist"
   },
   "devDependencies": {
+    "@paiva-books/core": "workspace:*",
+    "@types/node": "^24.19.5",
     "happy-dom": "^17.4.4",
     "typescript": "^5.8.2",
     "vite": "^6.2.0",
     "vite-plugin-dts": "^4.5.3",
-    "vitest": "^3.0.9"
+    "vitepress": "1.6.4",
+    "vitest": "^3.0.9",
+    "vue": "3.5.48",
+    "vue-tsc": "2.2.12"
   }
 }

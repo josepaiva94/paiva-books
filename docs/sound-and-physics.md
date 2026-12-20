@@ -49,8 +49,8 @@ Tune tactile page feel per publication type:
 | Option | Default | Effect |
 | :--- | :--- | :--- |
 | `paperStiffness` | `0.45` | `0` = ultra-flexible magazine gloss; `1` = crisp heavy cardstock |
-| `damping` | `0.84` | Spring damping ratio $\zeta$ (`0.75` bouncy, `1.0` critically damped) |
-| `springFrequency` | `11.5` | Spring natural frequency $\omega_n$ (higher = snappier settle) |
+| `damping` | `0.84` | Spring damping ratio (`0.75` bouncy, `1.0` critically damped) |
+| `springFrequency` | `11.5` | Natural frequency in radians per second. A higher value settles faster. |
 | `gravitySag` | `0.2` | Mid-air page sag scaled by `(1 - paperStiffness)` |
 | `flickVelocityThreshold` | `1.4` | Normalized flick speed (`progress/sec`) required to commit a turn early |
 | `maxConcurrentFlips` | `5` | Sheet mesh pool size for rapid multi-page fanning |

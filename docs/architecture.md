@@ -29,13 +29,13 @@ BookRig (CoverMesh + PageStackMesh + TurningSheetPool + RibbonMesh)
 
 ## 2. Coordinate Space & Isometric Conical Page-Curl
 
-The resting book sits on the desk plane $y = 0$, spine aligned along the $Z$-axis ($z \in [-H/2, +H/2]$), normalized page width $W = 1.0$, height $H = W / \text{aspect}$.
+The book rests on the desk plane `y = 0`. The spine follows the Z axis from `−H/2` to `+H/2`. Page width is normalized to `W = 1` and height is `H = W / aspect`.
 
 ### 2.1 Developable Conical Mapping (`curlMath.ts` & `pageCurl.glsl.ts`)
 Each turnable sheet uses a single `48 × 32` subdivided unit plane (`x ∈ [0, 1]`, `z ∈ [-0.5, +0.5]`) deformed identically on GPU (GLSL vertex shader) and CPU (`evaluatePageCurl` for unit tests and pointer validation):
 
-- A cone with apex $\mathbf{A} = (0, 0, z_A)$ on the spine line ($|z_A| \ge 0.65 H$) wraps vertices without stretching ($\|\mathbf{P}_c - \mathbf{A}\| = R$).
-- When dragging the middle edge (`verticalBias = 0`), $|z_A|$ smoothly expands to $25 H$, converging seamlessly to a spine-parallel cylinder with zero singularities.
+- The cone apex `A = (0, 0, zA)` lies on the spine line with `|zA| ≥ 0.65 H`. Each curled vertex keeps its original distance from the apex, so the paper does not stretch.
+- As the grab point approaches the middle of the edge (`verticalBias = 0`), `|zA|` increases to `25 H`. The curl approaches a cylinder parallel to the spine.
 - The signed bend changes continuously at the midpoint. The apex follows the grabbed corner while the hinge lags behind the lifted edge. The CPU evaluator, surface shader and depth shader use the same deformation.
 - The gutter rises near the spine and flattens toward the outer edge. The stack shader uses the same profile. Gravitational sag depends on stiffness and the sheet stays above the paper beneath it.
 - Central-difference tangents inside `#include <beginnormal_vertex>` compute accurate surface normals, while `customDepthMaterial` (`createPageCurlDepthMaterial`) shares the exact uniform dictionary so cast shadows curl in real time.
@@ -47,7 +47,7 @@ Each turnable sheet uses a single `48 × 32` subdivided unit plane (`x ∈ [0, 1
 
 `BookStateModel` tracks 0-based spreads across `single` / `double` view modes and `ltr` / `rtl` reading directions:
 
-- Interior sheet count $S$ drives clamped block thickness (`minThickness` to `maxThickness`), split dynamically into `leftHeight` and `rightHeight`.
+- The interior sheet count determines the block thickness, clamped between `minThickness` and `maxThickness` and split into `leftHeight` and `rightHeight`.
 - `PageStackMesh` fans the lower leaves within the board overhang. The edge shader uses pixel derivatives to fade individual lines when they would alias.
 - The camera reserves space for the lifted sheet and toolbar at normal zoom. Its aim follows the boards as the book closes. Contact shadows track the resting boards and respect `lighting.castShadows`.
 - The ESM renderer tests the actual canvas for a WebGL2 context before importing the renderer and studio lighting. Source initialization and the module request run concurrently. A late module cannot mount after teardown. If a browser locks the canvas to WebGL and startup then fails, a second surface draws the 2D pages while the original canvas remains the input target. If this also fails, the reader switches to page text or image descriptions after initialization completes. The single-file UMD build still expects an external Three.js global.
