@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "@paiva-books/core": ["./packages/core/src/index.ts"],
+      "@paiva-books/core/ui": ["./packages/core/src/ui/index.ts"]
+    }
+  }
+}

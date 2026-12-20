@@ -1,8 +1,7 @@
 {
-  "extends": "../../tsconfig.base.json",
+  "extends": "../../tsconfig.wrappers.json",
   "compilerOptions": {
-    "jsx": "preserve",
-    "noEmit": true
+    "jsx": "preserve"
   },
   "include": ["src", "tests"]
 }

@@ -28,6 +28,8 @@ export default defineConfig({
     react(),
     dts({
       tsconfigPath: './tsconfig.json',
+      // Emit against the built package so declarations keep public core imports.
+      compilerOptions: { paths: {} },
       entryRoot: 'src',
       include: ['src'],
     }),

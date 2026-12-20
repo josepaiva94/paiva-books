@@ -2,12 +2,12 @@
 
 The three npm packages share a version. The root workspace, examples and documentation stay private to the package manager. The library and documentation are MIT licensed by [José C. Paiva](https://jcpaiva.dev).
 
-## Prepare the first release
+## Prepare a release
 
-1. Review the files and commit history before making [the repository](https://github.com/josepaiva94/paiva-books) public. Check the rights to any third-party material you add to the demos.
-2. Use an npm account with two-factor authentication and publishing rights to the [`@paiva-books` scope](https://docs.npmjs.com/creating-and-publishing-an-organization-scoped-package/). Create the npm organization if needed and available. GitHub repository ownership does not grant rights to the npm scope.
+1. Choose an unused version for all three manifests under `packages/`. The [v0.1.0 release](https://github.com/josepaiva94/paiva-books/releases/tag/v0.1.0) is already public.
+2. Use an npm account with two-factor authentication and publishing rights to the [`@paiva-books` scope](https://docs.npmjs.com/creating-and-publishing-an-organization-scoped-package/).
 3. Check that the documentation and demo links in the READMEs and package manifests resolve after deployment.
-4. Choose an unused version for all three manifests under `packages/`. The initial version in this repository is `0.1.0`.
+4. Review the changes since the last tag and check the rights to any third-party material you add to the demos.
 
 ## Publish the guides and demo
 
@@ -23,30 +23,43 @@ For local development run `pnpm docs:dev`. Restart it after editing the library 
 
 ## Build and inspect
 
-Use Node.js 24 and the pnpm version pinned in `package.json`. Run from the repository root with a clean checkout.
+Use Node.js 24 and the pnpm version pinned in `package.json`. From the root of a fresh checkout, run the type check **before any build**.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm typecheck
+```
+
+This checks core, React and Vue without reading or creating `packages/*/dist`. The wrappers resolve `@paiva-books/core` and `@paiva-books/core/ui` directly from source via [tsconfig.wrappers.json](./tsconfig.wrappers.json). The Pages workflow runs this check before building the docs.
+
+The original `v0.1.0` tag predates this fix. Only when reproducing that tag, run `pnpm build` before `pnpm typecheck`.
+
+Build the packages before running the runtime tests and examples. For a release, `pnpm pack:release` includes the library build.
+
+```sh
 pnpm pack:release
 pnpm test
 pnpm build:examples
 pnpm test:bundles
+pnpm docs:build
 ```
 
-`pack:release` builds the libraries and writes verified tarballs under `dist/npm/`. It requires `tar`. Each archive contains the compiled distribution, manifest, README and root MIT licence. JavaScript maps include source content. Core ships the Three.js declarations used by its public types. The PDF engine remains optional.
+`pack:release` requires `tar` and writes verified archives under `dist/npm/`. Each archive contains the compiled distribution, manifest, README and root MIT licence. The wrapper builds use core’s public declarations. The archive checks reject references to workspace source in the published types. JavaScript maps include source content. Core ships the Three.js declarations used by its public types. The PDF engine remains optional.
 
-Use [pnpm packing](https://pnpm.io/workspaces#publishing-workspace-packages) to convert the wrappers' `workspace:*` references to the exact core version. Preview the actual archives locally, substituting the chosen version in all commands.
+[pnpm packing](https://pnpm.io/workspaces#publishing-workspace-packages) converts the wrappers' `workspace:*` references to the exact core version. Preview the actual archives locally.
 
 ```sh
-npm publish ./dist/npm/paiva-books-core-0.1.0.tgz --access public --dry-run
-npm publish ./dist/npm/paiva-books-react-0.1.0.tgz --access public --dry-run
-npm publish ./dist/npm/paiva-books-vue-0.1.0.tgz --access public --dry-run
+version=$(node -p "require('./packages/core/package.json').version")
+npm publish "./dist/npm/paiva-books-core-$version.tgz" --access public --dry-run
+npm publish "./dist/npm/paiva-books-react-$version.tgz" --access public --dry-run
+npm publish "./dist/npm/paiva-books-vue-$version.tgz" --access public --dry-run
 ```
 
 ## Publish intentionally
 
-After reviewing the release commit and the dry runs, sign in with `npm login`. Run the same commands without `--dry-run`, starting with core. Verify `npm view @paiva-books/core@0.1.0 version` before publishing the wrappers. Verify each wrapper's `dependencies` and smoke-test installation in a separate app. Tag that commit `v0.1.0` and create a GitHub Release with the changes and migration notes.
+After reviewing the release commit and the dry runs, sign in with `npm login`. Run the core publish command without `--dry-run`. Verify `npm view "@paiva-books/core@$version" version` and install that version in a fresh project before publishing the wrappers. The registry can list a version before its archive is downloadable.
+
+Publish both wrappers, verify that each depends on the exact core version and smoke-test installation in a separate app. Tag the release commit `v<version>` and create a GitHub Release with the changes and migration notes.
 
 If a publish is interrupted, check which packages already exist on npm and resume with the missing packages. A published name and version cannot be reused.
 

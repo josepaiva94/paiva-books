@@ -34,6 +34,10 @@ for (const name of ['core', 'react', 'vue']) {
     assert(manifest.dependencies['@types/three'], 'Core declarations expose Three.js types');
   } else {
     assert.equal(manifest.dependencies['@paiva-books/core'], core.version);
+    const declarations = [...files].filter(file => file.endsWith('.d.ts'));
+    const types = tar('-xOf', archive, ...declarations);
+    assert.match(types, /from ['"]@paiva-books\/core['"]/, `${name} must import the public core types`);
+    assert.doesNotMatch(types, /\/core\/src\//, `${name} declarations reference workspace source`);
   }
   console.log(`Verified ${archive} (${files.size} files)`);
 }
