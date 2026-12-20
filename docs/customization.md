@@ -219,8 +219,13 @@ All UI sections expose CSS Shadow DOM parts (`part="ui"`, `part="toolbar"`, `par
 ## 6. `<paiva-book>` Web Component, React & Vue Slots
 
 ### `<paiva-book>` Custom Element (`@paiva-books/core/element`)
+
+Use `element.sourceFactory = () => createImageSource({ pages })` for elements that will be removed and reattached. The factory runs once per connection. For PDF byte buffers, pass a fresh copy each time because the worker may take ownership. Setting `element.source` clears the factory. A disconnect destroys the reader immediately and clears its disposed source. Supply a new direct source before reconnecting if you do not use a factory.
+
+Changing options or `show-cover` reuses the live source. Where supported, `parent.moveBefore(element, sibling)` also preserves the reader and its page during DOM moves.
+
 - **Attributes:** `theme`, `mode`, `direction`, `page`, `show-cover`, `sound-enabled`, `volume`, `headless`, `binding`, `lighting`, `book-title` (legacy `title` attribute supported)
-- **Properties:** `.source`, `.options`, `.theme`, `.branding`, `.materials`, `.ui`, `.instance`
+- **Properties:** `.source`, `.sourceFactory`, `.options`, `.theme`, `.branding`, `.materials`, `.ui`, `.instance`
 - **Named Slots:** `toolbar`, `loading`, `toc`, `thumbnails`, `empty-state`, `error-state`, `bookplate`
 - **DOM Events (`CustomEvent`):** `pb-ready`, `pb-page-change`, `pb-flip-start`, `pb-flip-progress`, `pb-flip-end`, `pb-zoom-change`, `pb-theme-change`, `pb-mode-change`, `pb-bookmark-change`, `pb-source-error`
 - **Shadow Parts:** `::part(stage)`, `::part(ui)`, `::part(toolbar)`, `::part(progress)`, `::part(toc)`, `::part(thumbnails)`, `::part(splash)`, `::part(bookplate)`, `::part(brand)`, `::part(error)`, `::part(empty)`

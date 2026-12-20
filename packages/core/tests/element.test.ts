@@ -102,6 +102,39 @@ describe('<paiva-book> Custom Element', () => {
     expect(next.dispose).toHaveBeenCalledTimes(1);
   });
 
+  it('creates one source per connection and never reuses a disposed direct source', () => {
+    const el = document.createElement('paiva-book') as PaivaBookElement;
+    const factory = vi.fn(createElementTestSource);
+    el.sourceFactory = factory;
+    expect(factory).not.toHaveBeenCalled();
+    document.body.append(el);
+    const first = el.source!;
+    const book = el.instance;
+    el.connectedMoveCallback();
+    expect(el.instance).toBe(book);
+    el.options = { initialPage: 1 };
+    expect(factory).toHaveBeenCalledTimes(1);
+    expect(first.dispose).not.toHaveBeenCalled();
+    el.remove();
+    expect(first.dispose).toHaveBeenCalledTimes(1);
+    expect(el.source).toBeNull();
+
+    document.body.append(el);
+    const second = el.source!;
+    expect(second).not.toBe(first);
+    expect(el.instance?.getSource()).toBe(second);
+    const direct = createElementTestSource();
+    el.source = direct;
+    expect(second.dispose).toHaveBeenCalledTimes(1);
+    expect(el.sourceFactory).toBeNull();
+    el.remove();
+    document.body.append(el);
+    expect(el.instance).toBeNull();
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect(direct.dispose).toHaveBeenCalledTimes(1);
+    el.remove();
+  });
+
   it('propagates book-title attribute and updates UI when named slots change dynamically without recreating source', async () => {
     definePaivaBookElement();
 

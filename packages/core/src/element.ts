@@ -69,6 +69,7 @@ export class PaivaBookElement extends BaseHTMLElement {
   ];
 
   private _source: PageSource | null = null;
+  private _sourceFactory: (() => PageSource) | null = null;
   private _options: Omit<PaivaBookOptions, 'source'> = {};
   private _theme: PaivaBookTheme | undefined;
   private _branding: PaivaBookBranding | undefined;
@@ -86,11 +87,25 @@ export class PaivaBookElement extends BaseHTMLElement {
   }
 
   set source(value: PageSource | null) {
+    this._sourceFactory = null;
     if (this._source === value && this._instance) return;
     this._source = value;
     if (this.isConnected) {
       this.remountInstance();
     }
+  }
+
+  /** Create a fresh source on each connection. Assigning a direct source clears the factory. */
+  get sourceFactory(): (() => PageSource) | null {
+    return this._sourceFactory;
+  }
+
+  set sourceFactory(value: (() => PageSource) | null) {
+    if (value === this._sourceFactory) return;
+    const source = this.isConnected && value ? value() : null;
+    this._sourceFactory = value;
+    this._source = source;
+    if (this.isConnected) this.remountInstance();
   }
 
   get options(): Omit<PaivaBookOptions, 'source'> {
@@ -157,9 +172,15 @@ export class PaivaBookElement extends BaseHTMLElement {
   connectedCallback(): void {
     this.ensureShadowDom();
     this.startSlotObserver();
+    if (!this._source && this._sourceFactory) this._source = this._sourceFactory();
     if (this._source && !this._instance) {
       this.remountInstance();
     }
+  }
+
+  connectedMoveCallback(): void {
+    // A state-preserving DOM move only changes the available space.
+    this.resize();
   }
 
   disconnectedCallback(): void {
@@ -510,8 +531,9 @@ export class PaivaBookElement extends BaseHTMLElement {
     }
     if (this._instance && this._instance.getSource() === nextSource) {
       this._instance.detachForRemount();
-    } else {
-      this._instance?.destroy();
+    } else if (this._instance) {
+      if (this._source === this._instance.getSource()) this._source = null;
+      this._instance.destroy();
     }
     this._instance = null;
   }
