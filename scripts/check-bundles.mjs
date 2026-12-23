@@ -16,6 +16,8 @@ for (const [demo, before] of Object.entries(baseline)) {
   const entry = 'index.html';
   const webgl = manifest[entry].dynamicImports.find(id => id.includes('/webgl-'));
   assert(webgl, `${demo} must defer WebGL until a context is available`);
+  const core = manifest[entry].imports?.find(id => manifest[id].name === 'three-core');
+  assert(core && manifest[webgl].imports?.includes(core), `${demo} must share one Three.js core with WebGL`);
   const visited = new Set();
   const total = { bytes: 0, gzip: 0 };
 

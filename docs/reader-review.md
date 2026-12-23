@@ -38,7 +38,9 @@ The custom element checks switch all four bindings, render the alternate cover p
 
 ## Loading optional editions
 
-The shared demos create the image source immediately. The other editions load their example content and adapter when selected. The Vanilla custom element also loads on first use and gets its minified shadow styles from Vite's inline CSS import. The browser test switches formats while a module is loading, then checks the element's computed toolbar styles. Vite builds the Three.js core and WebGL modules as separate cacheable files shared by the three demos. The demo build resolves the core imports against Three.js's matching core module. Verify that split when changing Three.js or Vite. Library consumers decide how to bundle the Three.js dependency.
+The shared demos create the image source immediately. The other editions load their example content and adapter when selected. The Vanilla custom element also loads on first use and gets its minified shadow styles from Vite's inline CSS import. The browser test switches formats while a module is loading, then checks the element's computed toolbar styles.
+
+The demos use the [optional Vite plugin](./getting-started.md#building-with-vite) to separate Three.js core from the renderer. Rollup needs help resolving the engine's static imports to the same core file that Three.js re-exports. Rolldown defers the renderer on its own. Both builds can cache the core file separately. Verify that split when changing Three.js or Vite.
 
 Run `pnpm test:bundles` after building the examples. It walks each production manifest, counts every imported JavaScript file once and measures both minified and gzipped bytes. Both the 2D and complete 3D startup totals must be smaller than the 0.1.2 builds. Each startup chunk must stay under 500 kB. The checks also verify that the PDF runtime, optional editions and custom element stay off the initial path.
 
@@ -72,17 +74,17 @@ Run `pnpm test:bundles` after building the examples. It walks each production ma
 | Safari 27.0 on the iPhone 17e simulator | Passed the same checks. The production cover and controls also fit the phone viewport in Safari. |
 | Chromium 159 with software WebGL | Passed the browser fixture. Additional checks covered the Vanilla, React and Vue demos, HTML controls, navigation, custom toolbars and the image and text fallbacks. |
 
-The full unit suite passed 132 tests in 14 files. The browser fixture checks the midpoint canvas and landing page. It leaves the frame visible for inspection. It does not compare the image to a pixel baseline.
+The full unit suite passed 133 tests in 14 files. The browser fixture checks the midpoint canvas and landing page. It leaves the frame visible for inspection. It does not compare the image to a pixel baseline.
 
 ### Measured startup JavaScript
 
-The table uses decimal kB and counts the production image edition's full startup JavaScript, including the deferred renderer on WebGL2 devices. The previous build already deferred PDF.js. These figures exclude CSS, artwork, source maps and later interactions.
+The table uses decimal kB and counts the production image edition's full startup JavaScript, including the deferred renderer on WebGL2 devices. These figures exclude CSS, artwork, source maps and later interactions.
 
-| Demo | Previous 3D | Current 3D | Current 3D gzip | Without WebGL2 | Without WebGL2 gzip |
+| Demo | 0.1.2 3D | Current 3D | Current 3D gzip | Without WebGL2 | Without WebGL2 gzip |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Vanilla | 762.41 | 722.18 | 188.77 | 399.39 | 110.70 |
-| Vue | 804.46 | 798.34 | 217.66 | 475.54 | 139.59 |
-| React | 960.52 | 952.75 | 259.48 | 629.95 | 181.41 |
+| Vanilla | 722.18 | 708.24 | 184.91 | 385.45 | 106.84 |
+| Vue | 798.34 | 783.64 | 213.76 | 460.85 | 135.69 |
+| React | 952.75 | 937.49 | 255.54 | 614.69 | 177.47 |
 
 The renderer costs 322.79 kB (78.07 kB gzip) when needed. Chromium with WebGL disabled fetched only the Vanilla entry and Three.js core at startup. The alternate SVG covers load when the reader selects their preset in **Images**. The PDF edition loads the adapter, PDF.js and the worker separately. The worker alone is about 1.38 MB before transfer compression.
 

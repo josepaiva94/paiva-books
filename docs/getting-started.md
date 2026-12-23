@@ -116,9 +116,26 @@ const source = createImageSource({
 
 Replace the example paths with your own files. For PDFs, install `pdfjs-dist@^5` and supply the matching worker. The [content source guide](./adapters.md) covers worker setup, text access, interactive HTML and custom sources.
 
+## Building with Vite
+
+For a new project, use Node.js 24 and `npm install -D vite@8`. [Vite 8 uses Rolldown and Oxc](https://vite.dev/guide/migration.html) and the examples above install without esbuild. A plain JavaScript reader can use Vite's default production build.
+
+If your app imports React DOM and the reader together, or you use Vite 6, add `paivaBooks()` alongside your existing plugins in `vite.config.mjs`. The plugin is available in builds after 0.1.2.
+
+```js
+import { paivaBooks } from '@paiva-books/core/vite'
+
+export default {
+  plugins: [paivaBooks()],
+}
+```
+
+The plugin gives Three.js core its own cacheable file and keeps the WebGL renderer on demand. A device without WebGL2 can skip that download. It leaves existing manual chunk rules in control. Import the plugin only in your Vite config.
+
 ## Troubleshooting
 
 - **Empty stage** — Check that the host has a nonzero width and height at mount time. Call `book.resize()` when revealing a hidden container.
 - **Missing controls** — In plain JavaScript, import the theme CSS and provide `createDefaultUI()`. The framework components include the controls by default.
 - **Flat pages** — Check the browser's WebGL2 support and reduced motion setting. The reader can display a flat spread when WebGL2 is unavailable.
 - **Unexpected page number** — The first page has index `0`. Add one when displaying a page number to a reader.
+- **npm asks about esbuild** — Run `npm explain esbuild` to identify the dependency. Vite 6 installs esbuild for builds. PaivaBooks itself has no install scripts. Check the [Vite migration guide](https://vite.dev/guide/migration.html) before upgrading an existing app.
