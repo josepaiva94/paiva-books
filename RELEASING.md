@@ -50,7 +50,7 @@ Push one tag at a time. The workflow rejects mismatched manifests, invalid SemVe
 ## What runs
 
 - **Checks** install the frozen lockfile, check versions, run release tests and type-check core, React and Vue before any build. The job builds and inspects the npm archives, runs Vitest, checks the demo bundle budgets, builds the docs and exercises the reader in Chromium, Firefox and WebKit.
-- **Smoke** downloads those exact archives, verifies SHA-256 checksums, runs offline npm publish previews and installs all three in a fresh project. Strict TypeScript and React and Vue server rendering must pass.
+- **Smoke** downloads those exact archives, verifies SHA-256 checksums, runs offline npm publish previews and installs all three in a fresh Vite 8 project. The job checks for unexpected esbuild or package install scripts, runs strict TypeScript and renders React and Vue on the server. It builds a state-only entry and three browser apps, checking for warnings, oversized chunks and eager WebGL imports.
 - **Publish** runs only for a tag push. It checks all three names for conflicting versions before publishing. Core must download from npm with the expected integrity before React and Vue are published in order. Each package includes provenance.
 - **GitHub release** runs only after all three public downloads match. It attaches the three tested archives and `SHA256SUMS` to the notes. Verify downloads with `shasum -a 256 -c SHA256SUMS`.
 
@@ -105,6 +105,7 @@ pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm test:release
 pnpm pack:release
+node scripts/release/smoke.mjs "$(node -p 'require("./packages/core/package.json").version')" latest
 pnpm test
 pnpm build:examples
 pnpm test:bundles
@@ -112,6 +113,10 @@ pnpm docs:build
 pnpm exec playwright install chromium firefox webkit
 pnpm test:browser:ci
 ```
+
+The smoke command uses a temporary npm project and previews publication offline. It needs registry access to install the test dependencies. Use `next` for prereleases.
+
+The workspace runs Vite 6 and VitePress with the native esbuild binaries provided by the frozen lockfile. Keep optional platform dependencies installed. [pnpm's build policy](https://pnpm.io/10.x/settings#allowbuilds) explicitly declines esbuild's fallback installer. Check both `pnpm build` and `pnpm docs:build` after updating either tool.
 
 The wrappers resolve core and its UI from [source](./tsconfig.wrappers.json) during type checking. The original [v0.1.0 tag](https://github.com/josepaiva94/paiva-books/releases/tag/v0.1.0) predates the fix and needs `pnpm build` first. The Pages workflow checks that type checking leaves all three packages unbuilt.
 

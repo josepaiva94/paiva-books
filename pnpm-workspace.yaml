@@ -1,3 +1,8 @@
 packages:
   - 'packages/*'
   - 'examples/*'
+
+# Vite and VitePress use the platform binaries in the lockfile. Keep
+# esbuild's fallback downloader off, including on offline installs.
+allowBuilds:
+  esbuild: false
