@@ -6,6 +6,7 @@ import type {
   EndpaperConfig,
   PaperMaterialOptions,
 } from '../types/materials';
+import { smoothstep } from './curlMath';
 import {
   createCoverFinishTextures,
   createEndpaperTexture,
@@ -22,11 +23,6 @@ import {
 } from './shaders/pageCurl.glsl';
 
 const CLOSED_BOARD_CLEARANCE = 0.0015;
-
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-}
 
 function createCoverBoardGeometry(): THREE.BoxGeometry {
   const geom = new THREE.BoxGeometry(1, 1, 1);

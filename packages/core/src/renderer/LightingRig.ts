@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ResolvedPaivaBookTheme } from '../types/theme';
 import type { BookFramingMetrics } from './BookRig';
+import { smoothstep } from './curlMath';
 import { createDeskSurfaceTexture, loadTextureInput } from './ProceduralMaps';
 
 // Shadow maps miss very small gaps at the desk. Blend a tight contact line
@@ -166,7 +167,7 @@ export class LightingRig {
     const height = pageHeight + boardOverhang * 2;
     const { board, weight } = this.contactShadow.material.uniforms;
     board!.value.set(width / 2, height / 2);
-    const proximity = THREE.MathUtils.smoothstep(openFactor, 0.8, 1);
+    const proximity = smoothstep(0.8, 1, openFactor);
     weight!.value.set(centerX > 0 ? proximity : 1, centerX < 0 ? proximity : 1);
     this.contactShadow.scale.set(width * 2 + 0.6, 1, height + 0.6);
   }

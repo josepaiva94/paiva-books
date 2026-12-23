@@ -1,5 +1,7 @@
 # Architecture & 3D Engine Internals
 
+The ESM packages target ES2022. They preserve class fields and optional chaining so the application bundler can transform them once for its supported browsers. The standalone UMD build retains its existing browser target. Importing only `BookStateModel` should let production bundlers remove Three.js and the renderer entirely.
+
 ## 1. Engine Pipeline Overview
 
 ```text

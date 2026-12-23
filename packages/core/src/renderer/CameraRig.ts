@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { BookFramingMetrics } from './BookRig';
 
-const TILT = THREE.MathUtils.degToRad(3);
+// A top-level call into Three keeps its math module live even for state-only readers.
+const DEG_TO_RAD = Math.PI / 180;
+const TILT = 3 * DEG_TO_RAD;
 
 export interface StageInset {
   top?: number;
@@ -116,7 +118,7 @@ export class CameraRig {
 
   getWorldUnitsPerPixel(): { x: number; y: number } {
     const effectiveDistance = this.currentDistance / Math.max(0.5, this.zoom);
-    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const vFovRad = this.camera.fov * DEG_TO_RAD;
     const worldH = 2 * effectiveDistance * Math.tan(vFovRad / 2);
     const worldPerPx = worldH / Math.max(1, this.viewportHeight);
     return { x: worldPerPx, y: worldPerPx };
@@ -185,7 +187,7 @@ export class CameraRig {
     this.framingWidth = Math.max(0.8, metrics.totalWidth);
     this.framingHeight = Math.max(0.8, metrics.pageHeight + 0.08);
 
-    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const vFovRad = this.camera.fov * DEG_TO_RAD;
     const aspect = Math.max(0.3, this.viewportWidth / Math.max(1, this.viewportHeight));
     const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
 

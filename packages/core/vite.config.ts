@@ -20,6 +20,8 @@ function copyThemeCss(): Plugin {
 
 export default defineConfig({
   build: {
+    // Let the application lower class fields and optional chains for its own browsers.
+    target: 'es2022',
     lib: {
       entry: {
         index: resolve(__dirname, 'src/index.ts'),

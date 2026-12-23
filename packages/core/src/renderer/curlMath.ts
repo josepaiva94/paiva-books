@@ -49,6 +49,11 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+export function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
@@ -102,8 +107,7 @@ export function evaluatePageCurl(u: number, v: number, params: CurlParams): Vec3
   const spineY = Math.max(params.stackLeftY, params.stackRightY);
   const t = rho / Math.PI;
   const outerY = lerp(startY, endY, t) + 0.5 * Math.abs(startY - endY) * Math.sin(Math.PI * t);
-  const uT = clamp(uClamped / 0.55, 0, 1);
-  const uBlend = uT * uT * (3 - 2 * uT);
+  const uBlend = smoothstep(0, 0.55, uClamped);
   const yBase = lerp(spineY, outerY, uBlend);
   const yLocal = Math.max(0, yr - sag);
 

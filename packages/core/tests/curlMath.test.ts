@@ -5,6 +5,7 @@ import {
   evaluatePageCurl,
   evaluatePageNormal,
   shouldCommitFlip,
+  smoothstep,
   stepSpringDamper,
   type CurlParams,
 } from '../src/renderer/curlMath';
@@ -24,6 +25,15 @@ const BASE_PARAMS: CurlParams = {
 };
 
 describe('curlMath', () => {
+  it('uses the same clamped easing for the paper, boards and contact shadows', () => {
+    for (const [low, high] of [[0, 0.55], [0.35, 1], [0.8, 1]] as const) {
+      expect(smoothstep(low, high, low - 1)).toBe(0);
+      expect(smoothstep(low, high, low + (high - low) / 4)).toBeCloseTo(0.15625);
+      expect(smoothstep(low, high, (low + high) / 2)).toBeCloseTo(0.5);
+      expect(smoothstep(low, high, high + 1)).toBe(1);
+    }
+  });
+
   it('lifts the grabbed corner first and moves it monotonically across the binding', () => {
     for (const sideSign of [1, -1] as const) {
       for (const bias of [-1, -0.5, 0, 0.5, 1]) {
